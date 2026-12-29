@@ -99,6 +99,9 @@
 }
 
 :root {
+  /* Espaço que o menu ocupa: ao lado (cápsula) ou embaixo (celular). */
+  --menu-lado: 88px;
+  --menu-baixo: 0px;
   --radius: 0.75rem;
   --background: #F7F7F5;
   --foreground: #191918;
@@ -156,6 +159,22 @@
   --color-surface-muted: #2d3347;
   --color-surface-subtle: #3d4a60;
   color-scheme: dark;
+}
+
+/* Tela de toque: a cápsula alarga para caber o nome dos itens. */
+@media (hover: none) {
+  :root { --menu-lado: 104px; }
+}
+
+/* Celular: menu embaixo. Com uma conversa aberta ele sai e devolve o espaço,
+   senão cobriria a caixa de digitar. O atributo vem de conversas-layout. */
+@media (max-width: 767px) {
+  :root {
+    --menu-lado: 0px;
+    --menu-baixo: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+  :root[data-conversa-aberta] { --menu-baixo: 0px; }
+  :root[data-conversa-aberta] .menu-celular { display: none; }
 }
 
 /* Scrollbar escuro */

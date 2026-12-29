@@ -1103,7 +1103,7 @@ export default function TarefasPage() {
     }
 
     return (
-        <div className="h-[calc(100vh-80px)] flex flex-col relative w-full overflow-hidden">
+        <div className="h-[calc(100vh-80px-var(--menu-baixo))] flex flex-col relative w-full overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between mb-4 shrink-0 bento-enter pl-4 pr-4 lg:pl-0 lg:pr-8">
                 <div className="px-6 py-4 rounded-xl bg-[#EEF2FF] dark:bg-[#1e2536] border-2 border-[#818CF8] dark:border-[#4a5568] shadow-sm flex flex-col gap-1 w-fit min-w-[320px]">

@@ -363,7 +363,7 @@ export function KanbanBoard({
                 )}
             </div>
 
-            <div className="flex h-[calc(100vh-220px)]">
+            <div className="flex h-[calc(100vh-220px-var(--menu-baixo))]">
                 <div className="flex gap-4 overflow-x-auto pb-4 flex-1">
                     <SortableContext items={columnSortableIds} strategy={horizontalListSortingStrategy}>
                         {sortedColumns.map((column) => {

@@ -1126,6 +1126,14 @@ export function ConversasLayout() {
         return () => window.removeEventListener("popstate", aoVoltar);
     }, []);
 
+    // No celular, a conversa aberta ocupa a tela toda: o menu de baixo sai.
+    // Só CSS lê o atributo (globals.css), e só abaixo de 768px.
+    useEffect(() => {
+        const raiz = document.documentElement;
+        raiz.toggleAttribute("data-conversa-aberta", mobileView === "chat");
+        return () => raiz.removeAttribute("data-conversa-aberta");
+    }, [mobileView]);
+
     // Select cliente and mark as read
     const handleSelectCliente = useCallback(
         async (telefone: string, canal: string = "alegrando") => {
@@ -2061,7 +2069,7 @@ export function ConversasLayout() {
     );
 
     return (
-        <div className="flex h-[calc(100vh-2rem)] -m-6 lg:-m-8 rounded-2xl overflow-hidden bg-background max-w-[1800px] mx-auto">
+        <div className="flex h-[calc(100dvh-var(--menu-baixo))] md:h-[calc(100vh-2rem)] -m-6 lg:-m-8 max-md:-mx-6 max-md:rounded-none rounded-2xl overflow-hidden bg-background max-w-[1800px] mx-auto">
             {/* =================== LEFT: CLIENTE LIST =================== */}
             <div className={cn(
                 "w-full md:w-[350px] md:min-w-[350px] border-r-0 md:border-r-2 border-border flex-col bg-background bento-enter",

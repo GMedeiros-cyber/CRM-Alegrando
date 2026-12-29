@@ -75,7 +75,7 @@ export default async function AppLayout({
     return (
         <div className="min-h-screen bg-background text-foreground">
             <Sidebar />
-            <main className="pl-[64px] transition-all duration-300">
+            <main className="pl-[var(--menu-lado)] pb-[var(--menu-baixo)]">
                 <div className="p-6 lg:p-8 max-w-[1600px] mx-auto">
                     {children}
                 </div>
