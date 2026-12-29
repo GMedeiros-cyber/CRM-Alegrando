@@ -95,6 +95,9 @@ async function cenarios() {
         resultado.push({ nome: "Abrir o CRM", ok: false, tempo: 0 });
         return;
     }
+    // O Next compila cada tela na primeira visita (27 s num PC com OneDrive).
+    // Abrir todas antes tira essa espera de dentro dos cenários.
+    for (const rota of ["conversas", "api/conversas/enviar", "api/webhooks/zapi", "dashboard", "kanban", "agenda", "tarefas", "emails", "modelos", "configuracoes"]) await esperar(`${env.URL_CRM}/${rota}`, 120, () => n.exitCode === null);
     await etapa("Cenários de tela e de mensagem", [bin("@playwright/test", "playwright"), "test", "-c", "testes/playwright.config.ts", ...(ver ? ["--headed"] : []), ...filtros], env);
     parar();
 }

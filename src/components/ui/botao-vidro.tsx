@@ -6,6 +6,8 @@ import { FileDown } from "lucide-react";
 /**
  * Os dois botões de vidro, com a cara do CRM.
  *
+ * Sem WebGL de propósito (ver liquid-glass/README.md): o desenho é CSS.
+ *
  * `dynamic` sem SSR: o vidro (cerca de 80 KB) só é baixado quando a ficha tem
  * contrato ou o disparo chega à confirmação. O chat, que fica aberto o dia
  * todo, não carrega nada disso.
@@ -35,7 +37,7 @@ export function BotaoQueTrabalha({ children, trabalhando, pronto, falhou, aoClic
     return (
         <Acao
             material="tinted"
-            className={`w-full justify-between font-bold ${LARANJA}`}
+            className={`w-full justify-between font-bold shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-colors hover:bg-[#FF8350] ${LARANJA}`}
             aria-label={rotulo}
             icon={<FileDown />}
             pendingLabel={trabalhando}

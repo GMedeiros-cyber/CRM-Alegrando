@@ -1,8 +1,10 @@
-import { expect, mundo, test } from "../base";
+import { Conversas, expect, mundo, test } from "../base";
 
 test("o menu leva a todas as telas e marca onde a pessoa está", async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/conversas");
+    // O Next perde o clique dado enquanto a página ainda acorda; o seguinte funciona.
+    await expect(new Conversas(page).card("Colégio Exemplo 0")).toBeVisible();
     const menu = page.getByRole("navigation", { name: "Menu principal" });
     for (const [nome, rota] of [["Dashboard", "dashboard"], ["Kanban", "kanban"], ["Agenda", "agenda"], ["Tarefas", "tarefas"], ["E-mails", "emails"], ["Modelos", "modelos"], ["Configurações", "configuracoes"], ["Conversas", "conversas"]]) {
         const item = menu.getByRole("link", { name: nome }).or(page.getByRole("link", { name: nome, exact: true })).first();

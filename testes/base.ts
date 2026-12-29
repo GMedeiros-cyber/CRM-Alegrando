@@ -106,6 +106,14 @@ export const test = base.extend<{ c: Conversas; erros: { permitir: (r: RegExp) =
         // Nada sai da máquina: fonte, Google e estatística ficam de fora e o
         // teste dá o mesmo resultado sem internet.
         await page.context().route(FORA, (r) => r.abort());
+        // WebGL travou o Chrome do Windows por mais de 10 s (liquid-glass/README.md).
+        await page.addInitScript(() => {
+            const original = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
+                if (String(a[0]).includes("webgl")) console.error("WebGL usado na tela: não é permitido no CRM");
+                return (original as (...x: unknown[]) => unknown).apply(this, a);
+            } as typeof original;
+        });
         // Sair da página cancela o que estava carregando; isso não é defeito.
         const saidas: number[] = [], cancelados: { texto: string; em: number }[] = [];
         page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) saidas.push(Date.now()); });
