@@ -1,5 +1,6 @@
 import { fetchWithTimeout } from "@/lib/fetch-utils";
 import { telefoneMascarado } from "@/lib/log-redact";
+import { respostaSimulada, simulacaoLigada } from "./simulacao";
 
 function formatPhoneZapi(telefone: string): string {
   // Grupos: ID canônico não leva prefixo 55. Aceita "<digits>-group" ou
@@ -22,6 +23,24 @@ function zapiBase(instance: string, token: string) {
   return `https://api.z-api.io/instances/${instance}/token/${token}`;
 }
 
+function credenciaisZapi() {
+  if (simulacaoLigada()) return { instance: "simulado", token: "simulado", clientToken: "simulado" };
+  return {
+    instance: process.env.ZAPI_INSTANCE,
+    token: process.env.ZAPI_TOKEN,
+    clientToken: process.env.ZAPI_CLIENT_TOKEN,
+  };
+}
+
+/** Única saída para a Z-API: com a simulação ligada, nada deixa o servidor. */
+async function fetchZapi(url: string, init?: RequestInit, timeoutMs?: number): Promise<Response> {
+  if (simulacaoLigada()) {
+    console.log("[ZAPI] SIMULADO, nada foi enviado:", new URL(url).pathname.split("/").pop());
+    return respostaSimulada(url);
+  }
+  return fetchWithTimeout(url, init, timeoutMs);
+}
+
 /**
  * Envia imagem via WhatsApp (aparece inline no chat do destinatário).
  * Usa o endpoint /send-image com URL pública.
@@ -31,9 +50,7 @@ export async function sendWhatsAppImage(
   imageUrl: string,
   caption?: string
 ): Promise<{ success: boolean; zapiMessageId?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     console.error("[ZAPI-IMG] Variáveis ausentes");
@@ -48,7 +65,7 @@ export async function sendWhatsAppImage(
   console.log("[ZAPI-IMG] Enviando para", telefoneMascarado(phone));
 
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/send-image`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/send-image`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       body: JSON.stringify({ phone, image: imageUrl, caption: caption || "" }),
@@ -79,9 +96,7 @@ export async function sendWhatsAppVideo(
   videoUrl: string,
   caption?: string
 ): Promise<{ success: boolean; zapiMessageId?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     console.error("[ZAPI-VIDEO] Variáveis ausentes");
@@ -96,7 +111,7 @@ export async function sendWhatsAppVideo(
   console.log("[ZAPI-VIDEO] Enviando para", telefoneMascarado(phone));
 
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/send-video`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/send-video`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       body: JSON.stringify({ phone, video: videoUrl, caption: caption || "" }),
@@ -126,9 +141,7 @@ export async function sendWhatsAppAudio(
   telefone: string,
   audioUrl: string
 ): Promise<{ success: boolean; zapiMessageId?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     console.error("[ZAPI-AUDIO] Variáveis ausentes");
@@ -143,7 +156,7 @@ export async function sendWhatsAppAudio(
   console.log("[ZAPI-AUDIO] Enviando para", telefoneMascarado(phone));
 
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/send-audio`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/send-audio`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       body: JSON.stringify({ phone, audio: audioUrl, waveform: true }),
@@ -179,9 +192,7 @@ export async function sendWhatsAppDocument(
   fileName: string,
   caption?: string
 ): Promise<{ success: boolean; zapiMessageId?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     console.error("[ZAPI-DOC] Variáveis ausentes");
@@ -219,7 +230,7 @@ export async function sendWhatsAppDocument(
   console.log("[ZAPI-DOC] Enviando para", telefoneMascarado(phone), `ext=${extension} mime=${mime}`);
 
   try {
-    const response = await fetchWithTimeout(
+    const response = await fetchZapi(
       `${zapiBase(instance, token)}/send-document/${extension}`,
       {
         method: "POST",
@@ -259,9 +270,7 @@ export async function sendWhatsAppReaction(
   zapiMessageId: string,
   emoji: string  // "" para remover
 ): Promise<{ success: boolean; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     return { success: false, error: "Variáveis Z-Api não configuradas" };
@@ -269,7 +278,7 @@ export async function sendWhatsAppReaction(
 
   const phone = formatPhoneZapi(telefone);
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/send-reaction`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/send-reaction`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       // Z-API aceita reaction="" para remover a reação existente
@@ -296,9 +305,7 @@ export async function sendWhatsAppReply(
   zapiMessageId: string,
   text: string
 ): Promise<{ success: boolean; zapiMessageId?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     return { success: false, error: "Variáveis Z-Api não configuradas" };
@@ -306,7 +313,7 @@ export async function sendWhatsAppReply(
 
   const phone = formatPhoneZapi(telefone);
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/send-text`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/send-text`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       body: JSON.stringify({ phone, message: text, messageId: zapiMessageId }),
@@ -334,9 +341,7 @@ export async function deleteWhatsAppMessage(
   zapiMessageId: string,
   owner: boolean
 ): Promise<{ success: boolean; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     return { success: false, error: "Variáveis Z-Api não configuradas" };
@@ -344,7 +349,7 @@ export async function deleteWhatsAppMessage(
 
   const phone = formatPhoneZapi(telefone);
   try {
-    const response = await fetchWithTimeout(
+    const response = await fetchZapi(
       `${zapiBase(instance, token)}/messages?messageId=${zapiMessageId}&phone=${phone}&owner=${owner}`,
       {
         method: "DELETE",
@@ -374,9 +379,7 @@ export async function pinWhatsAppMessage(
   pin: boolean,
   duration: 1 | 2 | 3 = 3
 ): Promise<{ success: boolean; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     return { success: false, error: "Variáveis Z-Api não configuradas" };
@@ -384,7 +387,7 @@ export async function pinWhatsAppMessage(
 
   const phone = formatPhoneZapi(telefone);
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/pin-message`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/pin-message`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       body: JSON.stringify({
@@ -411,9 +414,7 @@ export async function sendWhatsAppMessage(
   telefone: string,
   mensagem: string
 ): Promise<{ success: boolean; zapiMessageId?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
 
   if (!instance || !token || !clientToken) {
     console.error("[ZAPI] Variáveis de ambiente ausentes");
@@ -424,7 +425,7 @@ export async function sendWhatsAppMessage(
   console.log("[ZAPI] Enviando para", telefoneMascarado(phone));
 
   try {
-    const response = await fetchWithTimeout(
+    const response = await fetchZapi(
       `${zapiBase(instance, token)}/send-text`,
       {
         method: "POST",
@@ -469,16 +470,14 @@ export async function editWhatsAppMessage(
   zapiMessageId: string,
   novoTexto: string,
 ): Promise<{ success: boolean; idDaEdicao?: string; error?: string }> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
   if (!instance || !token || !clientToken) {
     return { success: false, error: "Variáveis Z-Api não configuradas" };
   }
 
   const phone = formatPhoneZapi(telefone);
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/send-text`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/send-text`, {
       method: "POST",
       headers: buildZapiHeaders(clientToken),
       body: JSON.stringify({ phone, message: novoTexto, editMessageId: zapiMessageId }),
@@ -516,14 +515,12 @@ const PREFLIGHT_TTL_MS = 5 * 60 * 1000;
  */
 export async function zapiWebhookAoEnviarConfigurado(): Promise<boolean | null> {
   if (preflightCache && Date.now() - preflightCache.em < PREFLIGHT_TTL_MS) return preflightCache.valor;
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
   if (!instance || !token || !clientToken) return null;
 
   let valor: boolean | null = null;
   try {
-    const response = await fetchWithTimeout(`${zapiBase(instance, token)}/me`, {
+    const response = await fetchZapi(`${zapiBase(instance, token)}/me`, {
       headers: buildZapiHeaders(clientToken),
     }, 10_000);
     if (response.ok) {
@@ -546,9 +543,7 @@ export async function zapiWebhookAoEnviarConfigurado(): Promise<boolean | null> 
  * Retorna a URL da foto ou null se indisponível.
  */
 export async function fetchZapiProfilePicture(telefone: string): Promise<string | null> {
-  const instance = process.env.ZAPI_INSTANCE;
-  const token = process.env.ZAPI_TOKEN;
-  const clientToken = process.env.ZAPI_CLIENT_TOKEN;
+  const { instance, token, clientToken } = credenciaisZapi();
   if (!instance || !token || !clientToken) {
     console.warn("[ZAPI-PIC] Credenciais Z-API ausentes");
     return null;
@@ -557,7 +552,7 @@ export async function fetchZapiProfilePicture(telefone: string): Promise<string 
   if (!phone || phone.length < 10) return null;
 
   try {
-    const res = await fetchWithTimeout(
+    const res = await fetchZapi(
       `${zapiBase(instance, token)}/profile-picture?phone=${phone}`,
       { headers: buildZapiHeaders(clientToken) }
     );
