@@ -75,8 +75,8 @@ export default async function AppLayout({
     return (
         <div className="min-h-screen bg-background text-foreground">
             <Sidebar />
-            <main className="pl-[var(--menu-lado)] pb-[var(--menu-baixo)]">
-                <div className="p-6 lg:p-8 max-w-[1600px] mx-auto">
+            <main className="pl-[var(--menu-lado)] pb-[var(--menu-baixo)] has-[[data-tela-cheia]]:bg-[#F6F1E7] dark:has-[[data-tela-cheia]]:bg-[#141c2c]">
+                <div className="p-6 lg:p-8 max-w-[1600px] mx-auto has-[[data-tela-cheia]]:max-w-none has-[[data-tela-cheia]]:p-0">
                     {children}
                 </div>
             </main>

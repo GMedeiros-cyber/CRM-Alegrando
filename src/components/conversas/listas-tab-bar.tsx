@@ -1,23 +1,26 @@
 "use client";
 
+import { Mail, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ContagensAbas, ListaAba } from "@/lib/actions/leads";
 
 /**
- * Não existe pílula "Todas".
+ * Listas de Conversas: Todas, Aguardando, Não lidas, favoritos e e-mails.
  *
- * Ela não era um filtro, era a ausência de filtro — e ocupava um quarto da
- * barra para dizer "nada selecionado", com um selo "99+" que, sendo o total da
- * base, não informava nada. Voltar para todas agora é clicar de novo na aba
- * ligada, que é como filtro de chip se comporta em qualquer lugar.
+ * As contagens vêm junto da lista e refletem busca e tags — não os filtros de
+ * Grupos/IA, que rodam no cliente. Por isso não mudam ao trocar de aba: elas
+ * descrevem a base, não o recorte.
  *
- * Sobra o efeito colateral bom: com três pílulas em vez de quatro, cada uma
- * ganha um terço da coluna e o rótulo para de truncar.
+ * Favoritos e E-mails são só ícone para as cinco caberem em 320px; o nome está
+ * no `aria-label` e no `title`. O tamanho segue a COLUNA (`@min-`), que no
+ * tablet é mais estreita que no celular.
  */
-const ABAS: { valor: Exclude<ListaAba, "todas">; rotulo: string; chave: keyof ContagensAbas }[] = [
-    { valor: "nao_lidas", rotulo: "Não lidas", chave: "naoLidas" },
-    { valor: "favoritos", rotulo: "Favoritos", chave: "favoritos" },
-    { valor: "emails", rotulo: "E-mails", chave: "emails" },
+const ABAS: { valor: ListaAba; rotulo: string; icone?: typeof Star; conta?: (c: ContagensAbas) => number | null }[] = [
+    { valor: "todas", rotulo: "Todas" },
+    { valor: "aguardando", rotulo: "Aguardando", conta: (c) => c.aguardando },
+    { valor: "nao_lidas", rotulo: "Não lidas", conta: (c) => c.naoLidas },
+    { valor: "favoritos", rotulo: "Favoritos", icone: Star },
+    { valor: "emails", rotulo: "E-mails recebidos", icone: Mail, conta: (c) => c.emails },
 ];
 
 export interface ListasTabBarProps {
@@ -27,67 +30,36 @@ export interface ListasTabBarProps {
     carregando: boolean;
 }
 
-/**
- * Barra de listas no estilo WhatsApp, entre os filtros e os cards.
- *
- * Grupos ficou de fora de propósito: já existe o filtro de grupo na barra de
- * ordenação, e duplicar o mesmo recorte em dois lugares faria as duas versões
- * divergirem (uma no servidor, outra no cliente).
- *
- * As contagens vêm da mesma consulta que traz a lista e refletem canal, busca e
- * tags — não o estreitamento de Grupos/IA, que roda no cliente. Por isso os
- * números não mudam ao trocar de aba: eles descrevem a base, não o recorte.
- */
 export function ListasTabBar({ aba, onChange, contagens, carregando }: ListasTabBarProps) {
     return (
-        <div
-            role="tablist"
-            aria-label="Filtrar conversas"
-            // `mt-3` separa da linha "ORDENAR POR", que antes ficava colada.
-            // Sem rolagem horizontal: as quatro dividem a largura por igual
-            // (`flex-1`), então nenhuma fica fora da tela nem sobra pílula meio
-            // cortada na borda — que era o que parecia desalinhado.
-            className="mt-3 flex items-stretch gap-1"
-        >
-            {ABAS.map(({ valor, rotulo, chave }) => {
+        <div role="tablist" aria-label="Filtrar conversas" className="-mx-1 mt-2 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none] @min-[345px]:gap-[5px]">
+            {ABAS.map(({ valor, rotulo, icone: Icone, conta }) => {
+                // Sem a contagem (migration pendente) a aba filtraria para vazio.
+                if (valor === "aguardando" && contagens.aguardando === null && !carregando) return null;
                 const ativa = aba === valor;
-                const n = contagens[chave];
-                const mostrarSelo = !carregando && n > 0;
-
+                // Some enquanto carrega: contagem velha ao lado de lista nova é
+                // pior do que contagem nenhuma.
+                const n = carregando ? 0 : (conta?.(contagens) ?? 0);
                 return (
                     <button
                         key={valor}
                         type="button"
                         role="tab"
                         aria-selected={ativa}
-                        title={ativa ? `Mostrar todas as conversas` : `Ver só ${rotulo.toLowerCase()}`}
-                        // Clicar na aba já ligada desliga o filtro. É o que
-                        // substitui a pílula "Todas" que existia aqui.
+                        aria-label={n > 0 ? `${rotulo}, ${n}` : rotulo}
+                        title={rotulo}
                         onClick={() => onChange(ativa ? "todas" : valor)}
                         className={cn(
-                            "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full border px-1.5 py-1.5",
-                            "text-[11px] font-semibold leading-none transition-colors",
+                            "flex h-9 items-center shrink-0 justify-center gap-1 whitespace-nowrap rounded-full px-[7px] text-[11px] font-semibold @min-[345px]:px-2.5 @min-[345px]:text-[12px] transition-colors md:h-8",
+                            "outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]",
                             ativa
-                                ? "border-brand-500 bg-brand-500 text-white"
-                                : "border-[#C7D2FE] dark:border-[#3d4a60] bg-card text-[#37352F] dark:text-[#cbd5e1] hover:border-brand-500/50",
+                                ? "bg-[#171614] text-white dark:bg-white dark:text-[#171614]"
+                                : "bg-white text-[#171614] hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347]",
                         )}
                     >
-                        {/* `truncate` em vez de encolher a fonte: numa coluna
-                            estreita "Favoritos" corta com reticências e a altura
-                            do alvo de toque não muda. */}
-                        <span className="truncate">{rotulo}</span>
-                        {/* Some enquanto carrega em vez de mostrar o número da
-                            consulta anterior — contagem velha ao lado de lista
-                            nova é pior do que contagem nenhuma. */}
-                        {mostrarSelo && (
-                            <span
-                                className={cn(
-                                    "shrink-0 rounded-full px-1 text-[10px] font-bold leading-4",
-                                    ativa
-                                        ? "bg-white/25 text-white"
-                                        : "bg-[#E0E7FF] dark:bg-[#2d3347] text-[#6366F1] dark:text-[#94a3b8]",
-                                )}
-                            >
+                        {Icone ? <Icone className="h-3.5 w-3.5" /> : rotulo}
+                        {n > 0 && (
+                            <span className={cn("font-bold", !ativa && valor === "aguardando" && "text-[#B23C0C] dark:text-[#FF9A6E]")}>
                                 {n > 99 ? "99+" : n}
                             </span>
                         )}

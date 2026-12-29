@@ -24,7 +24,7 @@ export function LabelSearch({ value, onChange, className, autoFocus }: {
 }) {
     return (
         <div className={cn("relative px-2 pb-1.5", className)}>
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 -mt-0.5 w-3 h-3 text-[#6366F1] dark:text-[#94a3b8] pointer-events-none" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 -mt-0.5 w-3 h-3 text-[#676057] dark:text-[#94a3b8] pointer-events-none" />
             <input
                 type="text"
                 value={value}
@@ -32,14 +32,14 @@ export function LabelSearch({ value, onChange, className, autoFocus }: {
                 onChange={(e) => onChange(e.target.value)}
                 placeholder="Buscar tag..."
                 aria-label="Buscar tag"
-                className="w-full pl-7 pr-7 py-1.5 rounded-md text-[12px] bg-[#F7F7F5] dark:bg-[#0f1829] border border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:placeholder:text-[#94a3b8] focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+                className="w-full pl-7 pr-7 h-10 rounded-xl text-[13px] [@media(hover:none)]:text-[16px] bg-[#F6F1E7] dark:bg-[#0f1829] border border-[#E6DDCD] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#676057] dark:placeholder:text-[#94a3b8] focus:ring-[3px] focus:ring-[#6D8BD9] outline-none"
             />
             {value && (
                 <button
                     type="button"
                     onClick={() => onChange("")}
                     aria-label="Limpar busca"
-                    className="absolute right-4 top-1/2 -translate-y-1/2 -mt-0.5 p-0.5 rounded text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 -mt-0.5 p-0.5 rounded text-[#676057] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white"
                 >
                     <X className="w-3 h-3" />
                 </button>

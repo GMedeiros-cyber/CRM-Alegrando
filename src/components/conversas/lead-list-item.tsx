@@ -2,10 +2,27 @@
 
 import { memo } from "react";
 import Image from "next/image";
-import { Mail, Star, Users } from "lucide-react";
+import { Bot, Clock, Mail, Star, Users } from "lucide-react";
 import type { ClienteListItem } from "@/lib/actions/leads";
 import { cn, isValidPhotoUrl } from "@/lib/utils";
-import { LabelBadge } from "@/components/labels/label-badge";
+import { perfilDoLead, type PerfilLead } from "@/lib/lead-profiles";
+import { estaAguardando, nomeDaEtapa, tempoDeEspera, textoDaPrevia } from "@/lib/previa-conversa";
+
+const TIPO: Record<PerfilLead | "grupo", { rotulo: string; cor: string }> = {
+    escola: { rotulo: "Escola", cor: "#FF6B2C" },
+    transportador: { rotulo: "Transportador", cor: "#6D8BD9" },
+    parceiro: { rotulo: "Parceiro", cor: "#8A7A5C" },
+    grupo: { rotulo: "Grupo", cor: "#4F8F6B" },
+};
+/** Tons do avatar sem foto. Sai do telefone, então cada lead tem sempre o mesmo. */
+const TONS = ["#FFD2BC", "#F2D9A8", "#D5DEF5", "#E3D9C6", "#DDE8D2", "#CFE3D7"];
+const tomDoAvatar = (telefone: string) => TONS[Number(telefone.replace(/\D/g, "").slice(-2)) % TONS.length];
+
+function iniciais(nome: string): string {
+    const partes = nome.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter((p) => p.length > 2 || /^[A-Z]{2}$/.test(p));
+    const base = partes.length > 1 ? partes[0][0] + partes[1][0] : nome.trim().slice(0, 1);
+    return base.toUpperCase();
+}
 
 function isRecentlyCreated(createdAt: Date | null): boolean {
     if (!createdAt) return false;
@@ -41,6 +58,8 @@ interface LeadListItemProps {
     onClick: () => void;
     tick: number;
     onToggleFavorito: () => void;
+    /** Buscando por número: mostra o telefone no lugar da prévia. */
+    mostrarTelefone?: boolean;
 }
 
 export function isGroupTelefone(telefone: string | number): boolean {
@@ -61,163 +80,157 @@ const LeadListItemInner = function LeadListItem({
     isSelected,
     onClick,
     onToggleFavorito,
+    mostrarTelefone,
 }: LeadListItemProps) {
     const telefoneStr = String(item.telefone);
     const isGroup = isGroupTelefone(item.telefone);
+    const nome = item.nome || telefoneStr;
+    const aguardando = estaAguardando(item, isGroup);
+    const naoLida = item.unreadCount > 0;
+    // Sem tag nenhuma não dá para saber o que é: melhor não dizer "Escola".
+    const tipo = isGroup ? TIPO.grupo : item.labels.length > 0 ? TIPO[perfilDoLead(item.labels)] : null;
+    const novo = item.statusAtendimento === "novo" && isRecentlyCreated(item.createdAt);
+    const previa = mostrarTelefone
+        ? telefoneStr
+        : item.ultimaMensagem
+          ? textoDaPrevia(item.ultimaMensagem, isGroup)
+          : item.nome && !isGroup
+            ? telefoneStr
+            : "Sem mensagens";
+    const fraco = isSelected ? "text-[#C9C1B3] dark:text-[#cbd5e1]" : "text-[#676057] dark:text-[#94a3b8]";
+
     return (
         /**
-         * A estrela é IRMÃ do card, não filha.
-         *
-         * O card é um `<button>` de verdade, e botão dentro de botão é HTML
-         * inválido — o React avisa, e o comportamento de teclado fica
-         * imprevisível. As alternativas seriam rebaixar o card a
-         * `div role="button"` (perdendo Enter/Espaço nativos na ação que é
-         * usada cem vezes mais) ou aninhar mesmo assim.
-         *
-         * Sendo irmãos posicionados, os dois continuam `<button>` nativos: cada
-         * um com seu foco, seu Enter e seu Espaço, e o clique na estrela nem
-         * chega perto do card — não é propagação contida, é evento em outro
-         * elemento. A ordem no DOM deixa o card primeiro, então o Tab alcança
-         * abrir a conversa antes de favoritar.
+         * A estrela é IRMÃ do card, não filha: o card é um `<button>` de verdade
+         * e botão dentro de botão é HTML inválido. Irmãos posicionados, os dois
+         * continuam nativos, cada um com seu foco, seu Enter e seu Espaço. No DOM
+         * o card vem primeiro, então o Tab abre a conversa antes de favoritar.
          */
         <div className="relative">
-        <button
-            onClick={onClick}
-            className={cn(
-                "w-full text-left px-3 py-3 rounded-xl transition-all duration-150 border-2",
-                isSelected
-                    ? "bg-card border-brand-500 shadow-lg shadow-brand-500/15"
-                    : "bg-card/60 border-border/50 hover:bg-card hover:border-muted-foreground/40"
-            )}
-        >
-            <div className="flex items-center gap-3">
-                {/* Avatar */}
-                <div className={cn(
-                    "w-9 h-9 rounded-full shrink-0 border overflow-hidden flex items-center justify-center text-sm font-bold",
-                    isGroup
-                        ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-400"
-                        : "bg-[#E0E7FF] dark:bg-[#2d3347] border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white"
-                )}>
+            <button
+                type="button"
+                onClick={onClick}
+                aria-current={isSelected ? "true" : undefined}
+                title={`${nome} · ${isGroup ? "Grupo" : telefoneStr}`}
+                className={cn(
+                    "flex w-full gap-[11px] rounded-[18px] px-3 py-[11px] text-left transition-colors duration-150",
+                    "outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-[#6D8BD9]",
+                    isSelected
+                        ? "bg-[#171614] text-white dark:bg-[#3d4a60]"
+                        : "bg-white text-[#171614] hover:bg-[#FBF8F2] dark:bg-[#1e2536] dark:text-white dark:hover:bg-[#2d3347]",
+                )}
+            >
+                <span
+                    className="flex h-[42px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full font-titulo text-[14px] font-semibold text-[#171614]"
+                    style={{ backgroundColor: isGroup ? "#CFE3D7" : tomDoAvatar(telefoneStr) }}
+                >
                     {isValidPhotoUrl(item.fotoUrl) ? (
                         <Image
                             src={item.fotoUrl}
-                            alt={item.nome || "avatar"}
-                            width={36}
-                            height={36}
-                            className="w-full h-full object-cover"
+                            alt=""
+                            width={42}
+                            height={42}
+                            className="h-full w-full object-cover"
                             onError={(e) => {
                                 (e.currentTarget as HTMLImageElement).style.display = "none";
                                 const fallback = e.currentTarget.parentElement;
-                                if (fallback) fallback.textContent = (item.nome || telefoneStr).charAt(0).toUpperCase();
+                                if (fallback) fallback.textContent = iniciais(nome);
                             }}
                             unoptimized={item.fotoUrl.includes("pps.whatsapp.net")}
                         />
                     ) : isGroup ? (
-                        <Users className="w-4 h-4" />
+                        <Users className="h-[18px] w-[18px]" />
                     ) : (
-                        (item.nome || telefoneStr).charAt(0).toUpperCase()
+                        iniciais(nome)
                     )}
-                </div>
-                <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                        <p className={cn(
-                            "text-sm font-bold truncate",
-                            isSelected
-                                ? "text-brand-400"
-                                : "text-[#191918] dark:text-white"
-                        )}>
-                            {item.nome || telefoneStr}
-                        </p>
-                        <span className="text-[10px] text-[#6366F1] dark:text-[#94a3b8] shrink-0 ml-auto">
-                            {formatLastMessageTime(item.lastMessageAt)}
-                        </span>
-                        {item.unreadCount > 0 && (
-                            <span
-                                title={`${item.unreadCount} mensagem(ns) de WhatsApp não lida(s)`}
-                                className="min-w-[18px] h-[18px] px-1 rounded-full bg-brand-500 text-[#191918] dark:text-white text-[10px] font-bold flex items-center justify-center shrink-0 animate-in zoom-in-50"
-                            >
-                                {item.unreadCount > 99 ? "99+" : item.unreadCount}
-                            </span>
-                        )}
-                        {/* Verde, e com o ícone de envelope: ao lado do contador
-                            do WhatsApp, só o número não diria de onde veio. */}
-                        {item.emailUnreadCount > 0 && (
-                            <span
-                                title={`${item.emailUnreadCount} resposta(s) de e-mail não lida(s)`}
-                                className="min-w-[18px] h-[18px] px-1 gap-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0 animate-in zoom-in-50"
-                            >
-                                <Mail className="w-2.5 h-2.5" />
-                                {item.emailUnreadCount > 99 ? "99+" : item.emailUnreadCount}
-                            </span>
-                        )}
-                    </div>
-                    <p className="text-[11px] font-mono text-[#191918] dark:text-white font-medium truncate mt-0.5">
-                        {isGroup ? "Grupo WhatsApp" : telefoneStr}
-                    </p>
-                </div>
-            </div>
-            {/* `pl-8` reserva a quina inferior esquerda para a estrela, que é
-                irmã deste botão e flutua por cima. Sem a reserva, um lead com
-                três tags + "Grupo" + "Manual" enche a linha, quebra pra
-                esquerda e passa por baixo do ícone. */}
-            <div className="mt-2 flex flex-wrap justify-end gap-1.5 min-h-[20px] pl-8">
-                {item.statusAtendimento === "novo" && isRecentlyCreated(item.createdAt) && (
-                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40">
-                        NOVO
-                    </span>
-                )}
-                {isGroup && (
-                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-200 text-emerald-800 border border-emerald-400">
-                        Grupo
-                    </span>
-                )}
-                {!isGroup && !item.iaAtiva && (
-                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-orange-200 text-orange-800 border border-orange-400">
-                        Manual
-                    </span>
-                )}
-                {/* Tags: limita a 3 visíveis, "+N" no excedente */}
-                {item.labels.slice(0, 3).map((l) => (
-                    <LabelBadge key={l.id} name={l.name} color={l.color} size="sm" />
-                ))}
-                {item.labels.length > 3 && (
-                    <span
-                        title={item.labels.slice(3).map((l) => l.name).join(", ")}
-                        className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[#C7D2FE] dark:bg-[#3d4a60]/60 text-[#37352F] dark:text-[#cbd5e1] border border-[#A5B4FC] dark:border-[#4a5568]"
-                    >
-                        +{item.labels.length - 3}
-                    </span>
-                )}
-            </div>
-        </button>
+                </span>
 
-        {/* Ancorada na BASE do card, não a uma distância fixa do topo.
-            O `top-[50px]` de antes era medido a partir do avatar e não sabia
-            onde o card terminava: num lead sem tag nenhuma o card tem 88px e a
-            estrela ia parar depois da borda, encostando no card seguinte — era
-            o "cortado". Preso ao rodapé, ela fica dentro do card em qualquer
-            altura, e cai na faixa das tags, que é alinhada à direita e tem a
-            quina esquerda livre (reservada com `pl-8` acima). */}
-        <button
-            type="button"
-            onClick={onToggleFavorito}
-            aria-pressed={item.favorito}
-            aria-label={
-                item.favorito
-                    ? `Desfavoritar ${item.nome || telefoneStr}`
-                    : `Favoritar ${item.nome || telefoneStr}`
-            }
-            title={item.favorito ? "Remover dos favoritos" : "Marcar como favorito"}
-            className={cn(
-                "absolute bottom-2.5 left-2.5 flex h-6 w-6 items-center justify-center rounded-full transition-colors",
-                "hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50",
-                item.favorito
-                    ? "text-amber-500"
-                    : "text-[#9B9A97] dark:text-[#64748b] hover:text-amber-500",
-            )}
-        >
-            <Star className={cn("h-3.5 w-3.5", item.favorito && "fill-current")} />
-        </button>
+                <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-[14px] font-bold leading-5">{nome}</span>
+                        <span className={cn("shrink-0 text-[11.5px]", fraco)}>{formatLastMessageTime(item.lastMessageAt)}</span>
+                    </span>
+
+                    <span className="flex h-5 items-center justify-between gap-2">
+                        <span className={cn("truncate text-[12.5px]", naoLida && !isSelected ? "font-semibold" : fraco)}>{previa}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                            {/* Com envelope: ao lado do contador do WhatsApp, só o
+                                número não diria de onde veio. */}
+                            {item.emailUnreadCount > 0 && (
+                                <span
+                                    title={`${item.emailUnreadCount} resposta(s) de e-mail não lida(s)`}
+                                    className="flex h-5 items-center gap-1 rounded-full bg-[#CFE3D7] px-1.5 text-[11px] font-extrabold text-[#171614]"
+                                >
+                                    <Mail className="h-3 w-3" />
+                                    {item.emailUnreadCount > 99 ? "99+" : item.emailUnreadCount}
+                                </span>
+                            )}
+                            {naoLida && (
+                                <span
+                                    title={`${item.unreadCount} mensagem(ns) de WhatsApp não lida(s)`}
+                                    className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF6B2C] px-1.5 text-[11px] font-extrabold text-[#171614] animate-in zoom-in-50"
+                                >
+                                    {item.unreadCount > 99 ? "99+" : item.unreadCount}
+                                </span>
+                            )}
+                        </span>
+                    </span>
+
+                    {/* `pr-7` reserva o canto da estrela, que flutua por cima. */}
+                    <span className={cn("mt-1 flex h-5 items-center gap-2 pr-7 text-[11.5px] lg:gap-2.5 font-semibold", fraco)}>
+                        {novo && <span className="shrink-0 rounded-full bg-[#D5DEF5] px-1.5 text-[11px] font-bold leading-[18px] text-[#171614]">Novo</span>}
+                        {tipo && (
+                            <span className="flex shrink-0 items-center gap-1.5">
+                                <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: tipo.cor }} />
+                                {tipo.rotulo}
+                            </span>
+                        )}
+                        {item.etapa && <span className="min-w-0 truncate">{nomeDaEtapa(item.etapa)}</span>}
+                        {item.labels.length > 0 && (
+                            <span
+                                className="flex shrink-0 items-center gap-[3px]"
+                                title={`Tags: ${item.labels.map((l) => l.name).join(", ")}`}
+                            >
+                                {item.labels.slice(0, 3).map((l) => (
+                                    <span key={l.id} className="h-2 w-2 rounded-full ring-1 ring-black/10" style={{ backgroundColor: l.color }} />
+                                ))}
+                                {item.labels.length > 3 && `+${item.labels.length - 3}`}
+                            </span>
+                        )}
+                        {/* A Jade fica desligada por padrão, então o aviso é a exceção. */}
+                        {!isGroup && item.iaAtiva && <Bot aria-label="Jade ativa" className="h-3.5 w-3.5 shrink-0" />}
+                        {aguardando && item.esperandoDesde && (
+                            <span
+                                title="Tempo desde que o cliente escreveu sem resposta"
+                                className={cn("ml-auto flex shrink-0 items-center gap-1", isSelected ? "text-[#FF9A6E]" : "text-[#B23C0C] dark:text-[#FF9A6E]")}
+                            >
+                                <Clock className="h-3 w-3" strokeWidth={2.4} />
+                                {tempoDeEspera(item.esperandoDesde)}
+                            </span>
+                        )}
+                    </span>
+                </span>
+            </button>
+
+            <button
+                type="button"
+                onClick={onToggleFavorito}
+                aria-pressed={item.favorito}
+                aria-label={item.favorito ? `Desfavoritar ${nome}` : `Favoritar ${nome}`}
+                title={item.favorito ? "Remover dos favoritos" : "Marcar como favorito"}
+                className={cn(
+                    // 32px no computador, 40px no dedo; o desenho continua no canto.
+                    "absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full transition-colors [@media(hover:none)]:bottom-0 [@media(hover:none)]:right-0 [@media(hover:none)]:h-10 [@media(hover:none)]:w-10",
+                    "outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]",
+                    isSelected
+                        ? item.favorito ? "text-white" : "text-[#8C857A] hover:text-white"
+                        : item.favorito
+                          ? "text-[#171614] dark:text-white"
+                          : "text-[#8F8573] hover:text-[#171614] dark:text-[#64748b] dark:hover:text-white",
+                )}
+            >
+                <Star className={cn("h-3.5 w-3.5", item.favorito && "fill-current")} />
+            </button>
         </div>
     );
 };

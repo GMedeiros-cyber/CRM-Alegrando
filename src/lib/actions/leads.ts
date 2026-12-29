@@ -9,6 +9,7 @@ import { applyPlaceholders, mensagemPosPasseio } from "@/lib/settings_helper";
 import { diasDesdeOPasseio } from "@/lib/hora-sao-paulo";
 import { canalDaConsulta } from "@/lib/canal";
 import type { LabelColor, LeadLabel } from "@/lib/types/labels";
+import type { UltimaMensagem } from "@/lib/previa-conversa";
 
 // =============================================
 // VALIDATION SCHEMAS
@@ -112,10 +113,16 @@ export type ClienteListItem = {
      * lead entrava na aba por e-mail que nós mandamos, e nunca mais saía.
      */
     temEmail: boolean;
+    /** Última mensagem, para a prévia. Só vem com `previa: true`. */
+    ultimaMensagem: UltimaMensagem | null;
+    /** Primeira mensagem do cliente depois da nossa última. Nulo = nada a responder. */
+    esperandoDesde: Date | null;
+    /** Nome da coluna do funil. */
+    etapa: string | null;
 };
 
 /** Abas da barra de listas em Conversas. */
-export type ListaAba = "todas" | "nao_lidas" | "favoritos" | "emails";
+export type ListaAba = "todas" | "aguardando" | "nao_lidas" | "favoritos" | "emails";
 
 /**
  * Contagens da barra de abas.
@@ -129,6 +136,8 @@ export type ListaAba = "todas" | "nao_lidas" | "favoritos" | "emails";
  */
 export type ContagensAbas = {
     todas: number;
+    /** Nulo = não deu para contar (migration pendente): a aba some em vez de mentir "0". */
+    aguardando: number | null;
     naoLidas: number;
     favoritos: number;
     emails: number;
@@ -136,6 +145,7 @@ export type ContagensAbas = {
 
 const CONTAGENS_ZERADAS: ContagensAbas = {
     todas: 0,
+    aguardando: null,
     naoLidas: 0,
     favoritos: 0,
     emails: 0,
@@ -232,15 +242,83 @@ export type LeadMessage = {
  * cadastro seja antigo. A ordenação e paginação acontecem no banco via RPC
  * list_clientes_by_last_msg para não carregar leads inteiros no Node.
  */
-export async function listClientes(params?: {
+export async function listClientes(params?: ParametrosLista): Promise<PaginaDaLista> {
+    await requireAuth();
+    const pagina = await buscarPagina(params);
+    if (!params?.previa) return pagina;
+    return { ...pagina, data: await comPrevias(pagina.data, canalDaConsulta(params.canal)) };
+}
+
+type ParametrosLista = {
     search?: string;
     page?: number;
     limit?: number;
     canal?: string;
     labelIds?: string[];
     aba?: ListaAba;
-}): Promise<{ data: ClienteListItem[]; total: number; contagens: ContagensAbas }> {
-    await requireAuth();
+    /**
+     * Traz última mensagem, espera, etapa e a contagem de "Aguardando". Pedido
+     * à parte porque a Agenda chama esta função com 1000 leads só pelos nomes.
+     */
+    previa?: boolean;
+};
+type PaginaDaLista = {
+    data: ClienteListItem[];
+    total: number;
+    contagens: ContagensAbas;
+    /** A consulta falhou: a tela avisa, em vez de dizer que não há leads. */
+    erro?: true;
+};
+
+/** Completa os cards com o que a RPC da lista não devolve. Falhou, a lista abre sem prévia. */
+async function comPrevias(leads: ClienteListItem[], canal: string): Promise<ClienteListItem[]> {
+    if (leads.length === 0) return leads;
+    const { data, error } = await createServerSupabaseClient().rpc("previas_das_conversas", {
+        p_canal: canal,
+        p_telefones: leads.map((l) => l.telefone),
+    });
+    if (error) {
+        console.error("[comPrevias]", error.code, error.message);
+        return leads;
+    }
+    const porTelefone = new Map(
+        ((data || []) as Array<{
+            telefone: string;
+            texto: string | null;
+            tipo: string | null;
+            remetente: string | null;
+            remetente_nome: string | null;
+            esperando_desde: string | null;
+            etapa: string | null;
+        }>).map((p) => [String(p.telefone), p]),
+    );
+    return leads.map((l) => {
+        const p = porTelefone.get(l.telefone);
+        if (!p) return l;
+        return {
+            ...l,
+            ultimaMensagem: p.remetente
+                ? { texto: p.texto ?? "", tipo: p.tipo, remetente: p.remetente, remetenteNome: p.remetente_nome }
+                : null,
+            esperandoDesde: p.esperando_desde ? new Date(p.esperando_desde) : null,
+            etapa: p.etapa,
+        };
+    });
+}
+
+async function contarAguardando(
+    supabase: ReturnType<typeof createServerSupabaseClient>,
+    filtro: { p_canal: string; p_search: string | null; p_label_ids: string[] | null },
+): Promise<number | null> {
+    const { data, error } = await supabase.rpc("contar_aguardando", filtro);
+    if (error) {
+        console.error("[contarAguardando]", error.code, error.message);
+        return null;
+    }
+    return Number(data ?? 0);
+}
+
+async function buscarPagina(params?: ParametrosLista): Promise<PaginaDaLista> {
     const supabase = createServerSupabaseClient();
     const search = params?.search?.trim();
     const page = params?.page ?? 1;
@@ -260,10 +338,14 @@ export async function listClientes(params?: {
         p_label_ids: labelIds,
     };
 
-    let { data, error } = await supabase.rpc("list_clientes_by_last_msg", {
-        ...argsBase,
-        p_aba: aba,
-    });
+    // As duas consultas não dependem uma da outra: saem juntas.
+    const [respostaLista, aguardando] = await Promise.all([
+        supabase.rpc("list_clientes_by_last_msg", { ...argsBase, p_aba: aba }),
+        params?.previa
+            ? contarAguardando(supabase, { p_canal: canal, p_search: search || null, p_label_ids: labelIds })
+            : null,
+    ]);
+    let { data, error } = respostaLista;
 
     // PGRST202 = a RPC ainda não tem `p_aba` (migration das abas não aplicada).
     // Cai pra assinatura antiga em vez de deixar a lista inteira vazia — é a
@@ -276,7 +358,7 @@ export async function listClientes(params?: {
 
     if (error) {
         console.error("[listClientes] Erro RPC:", error.message);
-        return { data: [], total: 0, contagens: CONTAGENS_ZERADAS };
+        return { data: [], total: 0, contagens: CONTAGENS_ZERADAS, erro: true };
     }
 
     const rows = (data || []) as Array<{
@@ -364,6 +446,7 @@ export async function listClientes(params?: {
 
     const contagens: ContagensAbas = {
         todas: total,
+        aguardando,
         naoLidas: Number(primeira?.count_nao_lidas || 0),
         favoritos: Number(primeira?.count_favoritos || 0),
         emails: comEmailChegando.length,
@@ -392,6 +475,9 @@ export async function listClientes(params?: {
             emailUnreadCount: naoLidas.get(chave(telefone, canalLead))?.count ?? 0,
             favorito: r.favorito === true,
             temEmail: r.tem_email === true,
+            ultimaMensagem: null,
+            esperandoDesde: null,
+            etapa: null,
         };
     };
 
@@ -622,11 +708,13 @@ export async function getGroupParticipants(telefone: string): Promise<{
 export async function markAsRead(telefone: string, canal: string = "alegrando"): Promise<void> {
     await requireAuth();
     const supabase = createServerSupabaseClient();
-    await supabase
+    const { error } = await supabase
         .from("Clientes _WhatsApp")
         .update({ last_seen_at: new Date().toISOString() })
         .eq("telefone", telefone)
         .eq("canal", canal);
+    // Quem chama já trata: sem lançar, a tela zerava o contador e o banco não.
+    if (error) throw new Error(error.message);
 }
 
 /**

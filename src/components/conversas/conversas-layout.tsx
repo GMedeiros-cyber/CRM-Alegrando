@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef, useTransition, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ChatWindow } from "./chat-window";
 import { EmojiPickerInput } from "./emoji-picker-input";
@@ -14,7 +13,8 @@ import { CriarTagModal } from "@/components/labels/criar-tag-modal";
 import { primeiroNome } from "@/lib/respostas-rapidas";
 import { useUser } from "@clerk/nextjs";
 import { LeadListItem, isGroupTelefone } from "./lead-list-item";
-import { ListasTabBar } from "./listas-tab-bar";
+import { ListaCabecalho } from "./lista-cabecalho";
+import type { FiltroIa, FiltroTipo } from "./filtros-lista";
 import { LeadListSkeleton } from "./lead-list-skeleton";
 import { AttachmentPreview, mimeDe, type ChatAttachment } from "./attachment-preview";
 import { ImageEditor, type EditState } from "./image-editor";
@@ -70,13 +70,7 @@ import {
     PanelRightOpen,
     PanelRightClose,
     Paperclip,
-    UserPlus,
-    Tag,
-    Zap,
     X,
-    ArrowUpDown,
-    Check,
-    ChevronDown,
     Users,
     Mail,
 } from "lucide-react";
@@ -88,7 +82,6 @@ import { cn, isValidPhotoUrl } from "@/lib/utils";
 import { supabase } from "@/lib/supabase/client";
 import { listLabels } from "@/lib/actions/labels";
 import type { Label, LabelColor } from "@/lib/types/labels";
-import { LabelFilterButton } from "@/components/labels/label-filter-button";
 import { EmailComposeModal } from "@/components/emails/email-compose-modal";
 import { listLeadsWithUnreadEmail } from "@/lib/actions/emails";
 import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
@@ -115,9 +108,6 @@ function mapRowToLabel(row: Record<string, unknown>): Label {
  * diferentes. O microfone (audio-recorder.tsx) já usa exatamente estas classes.
  * Nenhuma ação aqui é só-no-hover: o hover muda cor, não visibilidade (§3).
  */
-const BOTAO_CABECALHO =
-    "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-500/20 text-brand-400 border border-brand-500/30 hover:bg-brand-500/30 transition-colors";
-
 const BOTAO_RODAPE =
     "flex items-center justify-center w-10 h-10 rounded-xl transition-colors shrink-0 border "
     + "hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] border-[#C7D2FE] dark:border-[#3d4a60]/50 "
@@ -138,150 +128,34 @@ function isRecentlyCreated(createdAt: Date | null): boolean {
     return Date.now() - new Date(createdAt).getTime() < 60_000;
 }
 
-// =============================================
-// SORT + FILTER DROPDOWN (custom — substitui <select> nativo)
-// =============================================
-const SORT_OPTIONS = [
-    { value: "recent", label: "Mais recente" },
-    { value: "oldest", label: "Mais antigo" },
-    { value: "az",     label: "A-Z" },
-    { value: "za",     label: "Z-A" },
-] as const;
+/** Sem nome vai para o fim nos dois sentidos: um número solto não abre a lista. */
+function porNome(a: ClienteListItem, b: ClienteListItem, invertido = false): number {
+    if (!a.nome || !b.nome) {
+        const semNome = Number(!a.nome) - Number(!b.nome);
+        return invertido ? -semNome : semNome;
+    }
+    return a.nome.localeCompare(b.nome, "pt-BR", { numeric: true });
+}
 
-const IA_OPTIONS = [
-    { value: "ia_ativa" as const, label: "IA Ativa", icon: <Bot className="w-3.5 h-3.5 text-emerald-400" /> },
-    { value: "manual"   as const, label: "Manual",   icon: <UserRound className="w-3.5 h-3.5 text-orange-400" /> },
-];
+interface ListaVaziaProps {
+    titulo: string;
+    texto: string;
+    acao?: { rotulo: string; aoClicar: () => void };
+}
 
-function SortFilterDropdown({
-    sortOrder,
-    iaFiltro,
-    tipoFiltro,
-    onSortChange,
-    onIaChange,
-    onTipoChange,
-}: {
-    sortOrder: string;
-    iaFiltro: "todos" | "ia_ativa" | "manual";
-    tipoFiltro: "todos" | "grupos";
-    onSortChange: (v: string) => void;
-    onIaChange: (v: "ia_ativa" | "manual") => void;
-    onTipoChange: (v: "todos" | "grupos") => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const wrapperRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        if (!open) return;
-        function onDoc(e: MouseEvent) {
-            if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-                setOpen(false);
-            }
-        }
-        function onEsc(e: KeyboardEvent) { if (e.key === "Escape") setOpen(false); }
-        document.addEventListener("mousedown", onDoc);
-        document.addEventListener("keydown", onEsc);
-        return () => {
-            document.removeEventListener("mousedown", onDoc);
-            document.removeEventListener("keydown", onEsc);
-        };
-    }, [open]);
-
-    const activeLabel = tipoFiltro === "grupos"
-        ? "Grupos"
-        : iaFiltro === "ia_ativa"
-            ? "IA Ativa"
-            : iaFiltro === "manual"
-                ? "Manual"
-                : SORT_OPTIONS.find((o) => o.value === sortOrder)?.label ?? "Mais recente";
-
+function ListaVazia({ titulo, texto, acao }: ListaVaziaProps) {
     return (
-        <div ref={wrapperRef} className="relative">
-            <button
-                type="button"
-                onClick={() => setOpen((v) => !v)}
-                className={cn(
-                    "flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-lg border transition-all",
-                    "bg-[#EEF2FF] dark:bg-[#1e2536] text-[#37352F] dark:text-[#cbd5e1]",
-                    "hover:border-brand-500/60 hover:shadow-sm hover:shadow-brand-500/10",
-                    open
-                        ? "border-brand-500/70 ring-2 ring-brand-500/20"
-                        : "border-[#C7D2FE] dark:border-[#3d4a60]"
-                )}
-            >
-                <ArrowUpDown className="w-3 h-3 text-[#6366F1] dark:text-[#94a3b8]" />
-                <span className="font-semibold">{activeLabel}</span>
-                <ChevronDown className={cn("w-3 h-3 transition-transform", open && "rotate-180")} />
-            </button>
-
-            {open && (
-                <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-[#C7D2FE] dark:border-[#3d4a60] bg-[#EEF2FF] dark:bg-[#1e2536] shadow-xl shadow-black/10 dark:shadow-black/40 overflow-hidden animate-in fade-in-0 zoom-in-95 duration-100 origin-top-right">
-                    <div className="px-3 pt-2 pb-1 text-[9px] font-bold uppercase tracking-wider text-[#6366F1] dark:text-[#94a3b8]">
-                        Ordenar
-                    </div>
-                    {SORT_OPTIONS.map((opt) => {
-                        const active = iaFiltro === "todos" && sortOrder === opt.value;
-                        return (
-                            <button
-                                key={opt.value}
-                                onClick={() => { onSortChange(opt.value); setOpen(false); }}
-                                className={cn(
-                                    "w-full flex items-center justify-between px-3 py-1.5 text-[12px] transition-colors",
-                                    active
-                                        ? "bg-brand-500/15 text-brand-500 dark:text-brand-400 font-semibold"
-                                        : "text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#C7D2FE]/40 dark:hover:bg-[#3d4a60]/50"
-                                )}
-                            >
-                                <span>{opt.label}</span>
-                                {active && <Check className="w-3.5 h-3.5" />}
-                            </button>
-                        );
-                    })}
-                    <div className="my-1 mx-3 h-px bg-[#C7D2FE] dark:bg-[#3d4a60]" />
-                    <div className="px-3 pt-1 pb-1 text-[9px] font-bold uppercase tracking-wider text-[#6366F1] dark:text-[#94a3b8]">
-                        Filtrar IA
-                    </div>
-                    {IA_OPTIONS.map((opt) => {
-                        const active = iaFiltro === opt.value;
-                        return (
-                            <button
-                                key={opt.value}
-                                onClick={() => { onIaChange(opt.value); setOpen(false); }}
-                                className={cn(
-                                    "w-full flex items-center gap-2 px-3 py-1.5 text-[12px] transition-colors",
-                                    active
-                                        ? "bg-brand-500/15 text-brand-500 dark:text-brand-400 font-semibold"
-                                        : "text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#C7D2FE]/40 dark:hover:bg-[#3d4a60]/50"
-                                )}
-                            >
-                                {opt.icon}
-                                <span className="flex-1 text-left">{opt.label}</span>
-                                {active && <Check className="w-3.5 h-3.5" />}
-                            </button>
-                        );
-                    })}
-                    <div className="my-1 mx-3 h-px bg-[#C7D2FE] dark:bg-[#3d4a60]" />
-                    <div className="px-3 pt-1 pb-1 text-[9px] font-bold uppercase tracking-wider text-[#6366F1] dark:text-[#94a3b8]">
-                        Filtrar Tipo
-                    </div>
-                    <button
-                        onClick={() => {
-                            // Toggle: clicar com o filtro ativo volta para "todos"
-                            onTipoChange(tipoFiltro === "grupos" ? "todos" : "grupos");
-                            setOpen(false);
-                        }}
-                        className={cn(
-                            "w-full flex items-center gap-2 px-3 py-1.5 text-[12px] transition-colors",
-                            tipoFiltro === "grupos"
-                                ? "bg-brand-500/15 text-brand-500 dark:text-brand-400 font-semibold"
-                                : "text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#C7D2FE]/40 dark:hover:bg-[#3d4a60]/50"
-                        )}
-                    >
-                        <Users className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="flex-1 text-left">Grupos</span>
-                        {tipoFiltro === "grupos" && <Check className="w-3.5 h-3.5" />}
-                    </button>
-                </div>
+        <div className="flex flex-col items-center px-6 py-14 text-center">
+            <p className="font-titulo text-[16px] font-semibold text-[#171614] dark:text-white">{titulo}</p>
+            <p className="mt-1 max-w-[240px] text-[13px] leading-5 text-[#676057] dark:text-[#94a3b8]">{texto}</p>
+            {acao && (
+                <button
+                    type="button"
+                    onClick={acao.aoClicar}
+                    className="mt-4 h-10 rounded-full bg-[#171614] px-4 text-[13px] font-bold text-white outline-none hover:bg-[#2E2B27] focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:bg-white dark:text-[#171614]"
+                >
+                    {acao.rotulo}
+                </button>
             )}
         </div>
     );
@@ -322,7 +196,15 @@ export function ConversasLayout() {
     );
     const [selectedCanal, setSelectedCanal] = useState<string>(initialCanal);
     const [cliente, setCliente] = useState<ClienteDetail | null>(null);
+    // O campo responde na hora; a consulta espera a pessoa parar de digitar.
+    // Sem isso cada letra era uma ida ao servidor, e elas saem em fila.
+    const [busca, setBusca] = useState("");
     const [searchTerm, setSearchTerm] = useState("");
+    useEffect(() => {
+        const t = setTimeout(() => setSearchTerm(busca.trim()), busca ? 250 : 0);
+        return () => clearTimeout(t);
+    }, [busca]);
+    const [erroLista, setErroLista] = useState(false);
     const [loading, setLoading] = useState(true);
     // Skeleton separado do `loading` (spinner central): aparece só na transição
     // entre filtros (canal/labels/search) quando o cache anterior seria errado.
@@ -392,12 +274,16 @@ export function ConversasLayout() {
     // Canal fixo: festas foi encerrado e o seletor saiu da tela. Continua como
     // variavel (e nao literal) porque as consultas abaixo ja a recebem.
     const canalFiltro = CANAL_ATIVO;
-    const [iaFiltro, setIaFiltro] = useState<"todos" | "ia_ativa" | "manual">("todos");
-    const [tipoFiltro, setTipoFiltro] = useState<"todos" | "grupos">("todos");
+    const [iaFiltro, setIaFiltro] = useState<FiltroIa>("todos");
+    const [tipoFiltro, setTipoFiltro] = useState<FiltroTipo>("todos");
     const [aba, setAba] = useState<ListaAba>("todas");
-    const [contagens, setContagens] = useState<ContagensAbas>({ todas: 0, naoLidas: 0, favoritos: 0, emails: 0 });
+    const [contagens, setContagens] = useState<ContagensAbas>({ todas: 0, aguardando: null, naoLidas: 0, favoritos: 0, emails: 0 });
 
     const [labelFiltro, setLabelFiltro] = useState<string[]>([]);
+    function filtrarPorTags(ids: string[]) {
+        setLabelFiltro(ids);
+        localStorage.setItem("crm_label_filtro", JSON.stringify(ids));
+    }
     const [availableLabels, setAvailableLabels] = useState<Label[]>([]);
 
     /**
@@ -464,6 +350,8 @@ export function ConversasLayout() {
     const totalEfetivo =
         aba === "todas"
             ? totalClientes
+            : aba === "aguardando"
+              ? (contagens.aguardando ?? totalClientes)
             : aba === "nao_lidas"
               ? contagens.naoLidas
               : aba === "favoritos"
@@ -501,7 +389,10 @@ export function ConversasLayout() {
                 favoritos: Math.max(0, prev.favoritos + (novo ? -1 : 1)),
             }));
             setToast({ type: "error", text: res.error });
+            return;
         }
+        // Sem isto a aba Favoritos abria do cache, ainda sem a estrela nova.
+        clientesListCache.current.clear();
     }
 
     // Mobile responsiveness
@@ -605,6 +496,12 @@ export function ConversasLayout() {
     const loadMoreFnRef = useRef<() => void>(() => {});
     const selectedTelefoneRef = useRef<string | null>(null);
 
+    // Espelhos para os callbacks do Realtime, que não podem recriar o canal.
+    const clientesRef = useRef<ClienteListItem[]>([]);
+    const mobileViewRef = useRef<"list" | "chat">("list");
+    useEffect(() => { clientesRef.current = clientesList; }, [clientesList]);
+    useEffect(() => { mobileViewRef.current = mobileView; }, [mobileView]);
+
     // NOVO badge ticker
     const [tick, setTick] = useState(0);
 
@@ -626,6 +523,12 @@ export function ConversasLayout() {
         return () => clearInterval(interval);
     }, [clientesList, tick]);
 
+    // O tempo de espera anda sozinho, mesmo sem mensagem nova.
+    useEffect(() => {
+        const interval = setInterval(() => setTick((t) => t + 1), 60_000);
+        return () => clearInterval(interval);
+    }, []);
+
     // Filtro IA (client-side) + ordenação
     const sortedLeads = [...clientesList]
         .filter((c) => {
@@ -636,6 +539,11 @@ export function ConversasLayout() {
             return true;
         })
         .sort((a, b) => {
+            // Em Aguardando, quem espera há mais tempo vem primeiro.
+            if (aba === "aguardando" && sortOrder === "recent") {
+                const espera = (c: ClienteListItem) => c.esperandoDesde ? new Date(c.esperandoDesde).getTime() : Infinity;
+                return espera(a) - espera(b);
+            }
             if (sortOrder === "recent") {
                 const timeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
                 const timeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
@@ -647,10 +555,10 @@ export function ConversasLayout() {
                 return timeA - timeB;
             }
             if (sortOrder === "az") {
-                return (a.nome || "").localeCompare(b.nome || "");
+                return porNome(a, b);
             }
             if (sortOrder === "za") {
-                return (b.nome || "").localeCompare(a.nome || "");
+                return porNome(b, a, true);
             }
             return 0;
         });
@@ -710,10 +618,18 @@ export function ConversasLayout() {
                 canal: canalFiltro,
                 labelIds: labelFiltro,
                 aba,
+                previa: true,
             });
             // Descarta respostas obsoletas — resolve a race condition em
             // sequências rápidas de troca de canal/filtro.
             if (loadListVersionRef.current !== version) return;
+            // Falhou é diferente de vazio: "nenhum cliente" com o banco fora do
+            // ar faria a equipe achar que os leads sumiram.
+            setErroLista(result.erro === true);
+            if (result.erro) {
+                setClientesList([]);
+                return;
+            }
 
             const seen = new Set<string>();
             const unique = result.data.filter(c => {
@@ -737,6 +653,7 @@ export function ConversasLayout() {
         } catch (err) {
             if (loadListVersionRef.current !== version) return;
             console.error("[conversas] Erro ao carregar lista:", err);
+            setErroLista(true);
         } finally {
             if (loadListVersionRef.current === version) {
                 setLoading(false);
@@ -747,6 +664,7 @@ export function ConversasLayout() {
 
     // Load more clientes (next page)
     const loadMore = useCallback(async () => {
+        const version = loadListVersionRef.current;
         const nextPage = Math.floor(loadedCountRef.current / CLIENTES_LIMIT) + 1;
         setLoadingMore(true);
         try {
@@ -757,7 +675,10 @@ export function ConversasLayout() {
                 canal: canalFiltro,
                 labelIds: labelFiltro,
                 aba,
+                previa: true,
             });
+            // O filtro mudou enquanto a página vinha: ela é da lista anterior.
+            if (loadListVersionRef.current !== version || result.erro) return;
             setClientesList(prev => {
                 const existentes = new Set(prev.map(c => String(c.telefone)));
                 const novos = result.data.filter(c => !existentes.has(String(c.telefone)));
@@ -778,6 +699,76 @@ export function ConversasLayout() {
     }, [loadList]);
 
     useEffect(() => { loadMoreFnRef.current = loadMore; }, [loadMore]);
+
+    /**
+     * Rebusca a lista sem esqueleto e sem perder a rolagem.
+     *
+     * O Realtime serve de aviso: contagens, "Aguardando", ordem e leads que não
+     * estavam na tela (o contato novo, sobretudo) vêm do servidor, no tamanho
+     * que já está carregado. Vários avisos juntos viram uma consulta só.
+     */
+    const atualizarEmSilencio = useCallback(async () => {
+        const version = loadListVersionRef.current;
+        clientesListCache.current.clear();
+        try {
+            const result = await listClientes({
+                search: searchTerm || undefined,
+                page: 1,
+                limit: Math.max(1, Math.ceil(clientesRef.current.length / CLIENTES_LIMIT)) * CLIENTES_LIMIT,
+                canal: canalFiltro,
+                labelIds: labelFiltro,
+                aba,
+                previa: true,
+            });
+            if (loadListVersionRef.current !== version || result.erro) return;
+            setErroLista(false);
+            setClientesList((prev) => {
+                // A conversa aberta não some da lista sob a pessoa só porque
+                // deixou de ser "não lida" ou "aguardando".
+                const aberta = prev.find((c) => String(c.telefone) === String(selectedTelefoneRef.current));
+                const manter = aba !== "todas" && aberta
+                    && !result.data.some((c) => c.telefone === aberta.telefone && c.canal === aberta.canal);
+                loadedCountRef.current = result.data.length;
+                return manter ? [...result.data, aberta] : result.data;
+            });
+            setTotalClientes(result.total);
+            setContagens(result.contagens);
+        } catch (err) {
+            console.error("[conversas] Erro ao atualizar a lista:", err);
+        }
+    }, [searchTerm, canalFiltro, labelFiltro, aba]);
+    const atualizarFnRef = useRef<() => void>(() => {});
+    useEffect(() => { atualizarFnRef.current = () => void atualizarEmSilencio(); }, [atualizarEmSilencio]);
+    const timerAtualizar = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const agendarAtualizacao = useCallback(() => {
+        if (timerAtualizar.current) clearTimeout(timerAtualizar.current);
+        timerAtualizar.current = setTimeout(() => atualizarFnRef.current(), 700);
+    }, []);
+    useEffect(() => () => { if (timerAtualizar.current) clearTimeout(timerAtualizar.current); }, []);
+
+    /** Zera o contador na hora e grava. Se a gravação falhar, o número volta do servidor. */
+    const marcarLida = useCallback((telefone: string, canal: string) => {
+        const zerar = () => {
+            const atual = clientesRef.current.find((c) => String(c.telefone) === telefone && c.canal === canal);
+            if (!atual || atual.unreadCount === 0) return;
+            // O espelho muda junto: dois cliques seguidos não descontam em dobro.
+            clientesRef.current = clientesRef.current.map((c) => (c === atual ? { ...c, unreadCount: 0 } : c));
+            setClientesList((prev) => prev.map((c) =>
+                String(c.telefone) === telefone && c.canal === canal ? { ...c, unreadCount: 0 } : c));
+            setContagens((prev) => ({ ...prev, naoLidas: Math.max(0, prev.naoLidas - 1) }));
+        };
+        zerar();
+        markAsRead(telefone, canal)
+            .then(() => {
+                // A lista pode ter chegado depois do clique com o número antigo.
+                zerar();
+                clientesListCache.current.clear();
+            })
+            .catch((err) => {
+                console.error("[conversas] Erro ao marcar como lida:", err);
+                agendarAtualizacao();
+            });
+    }, [agendarAtualizacao]);
 
     useEffect(() => {
         if (!loadMoreRef.current) return;
@@ -801,7 +792,14 @@ export function ConversasLayout() {
         return () => observer.disconnect();
     }, [loadingMore, clientesList.length, totalEfetivo]);
 
-    // Realtime: atualiza apenas o lead afetado em vez de rebuscar tudo.
+    // A conversa selecionada está mesmo à vista? No celular a lista cobre o
+    // chat, e uma aba em segundo plano não foi lida por ninguém.
+    function conversaNaTela() {
+        return document.visibilityState === "visible"
+            && (mobileViewRef.current === "chat" || window.matchMedia("(min-width: 768px)").matches);
+    }
+
+    // Realtime: atualiza o lead afetado na hora e rebusca o resto em seguida.
     // Usa ref para selectedTelefone — assim trocar de lead não recria o canal
     // WebSocket (evita ~50ms de churn por troca).
     useEffect(() => {
@@ -812,34 +810,76 @@ export function ConversasLayout() {
                 { event: "INSERT", schema: "public", table: "messages" },
                 (payload) => {
                     const newMsg = payload.new;
+                    if (newMsg.canal && newMsg.canal !== canalFiltro) return;
                     const telefone = String(newMsg.telefone);
-                    const isFromCliente =
+                    const doCliente =
                         newMsg.sender_type === "cliente" || newMsg.sender_type === "lead";
+                    const quando = newMsg.created_at ? new Date(newMsg.created_at) : new Date();
+                    const naTela =
+                        String(selectedTelefoneRef.current) === telefone && conversaNaTela();
 
+                    // Pinta já o que o evento traz; o resto vem na atualização.
                     setClientesList((prev) =>
                         prev.map((c) => {
                             if (String(c.telefone) !== telefone) return c;
                             return {
                                 ...c,
-                                lastMessageAt: newMsg.created_at
-                                    ? new Date(newMsg.created_at)
-                                    : c.lastMessageAt,
-                                unreadCount:
-                                    isFromCliente &&
-                                    String(selectedTelefoneRef.current) !== telefone
-                                        ? (c.unreadCount || 0) + 1
-                                        : c.unreadCount,
+                                lastMessageAt: quando,
+                                ultimaMensagem: {
+                                    texto: String(newMsg.content ?? ""),
+                                    tipo: newMsg.media_type ?? null,
+                                    remetente: String(newMsg.sender_type),
+                                    remetenteNome: newMsg.sender_name ?? null,
+                                },
+                                esperandoDesde: doCliente ? (c.esperandoDesde ?? quando) : null,
+                                unreadCount: doCliente && !naTela ? (c.unreadCount || 0) + 1 : c.unreadCount,
                             };
                         })
                     );
+                    // Chegou com a conversa aberta e à vista: já foi lida. Antes
+                    // ficava "não lida" no banco até alguém reabrir o lead.
+                    if (doCliente && naTela) marcarLida(telefone, canalFiltro);
+                    agendarAtualizacao();
                 }
             )
-            .subscribe();
+            .on(
+                "postgres_changes",
+                { event: "UPDATE", schema: "public", table: "messages" },
+                (payload) => {
+                    // Editada ou apagada: só interessa se for a da prévia.
+                    const m = payload.new;
+                    const quando = m.created_at ? new Date(m.created_at).getTime() : 0;
+                    setClientesList((prev) => prev.map((c) =>
+                        String(c.telefone) === String(m.telefone) && c.ultimaMensagem && c.lastMessageAt
+                            && new Date(c.lastMessageAt).getTime() === quando
+                            && c.ultimaMensagem.texto !== m.content
+                            ? { ...c, ultimaMensagem: { ...c.ultimaMensagem, texto: String(m.content ?? "") } }
+                            : c));
+                }
+            )
+            .subscribe((status) => {
+                if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+                    console.warn(`[conversas] Realtime da lista ${status}.`);
+                }
+            });
 
         return () => {
             supabase.removeChannel(channel);
         };
-    }, []);
+    }, [canalFiltro, marcarLida, agendarAtualizacao]);
+
+    // Voltou para a aba do CRM: o notebook pode ter dormido e perdido avisos,
+    // e o que chegou na conversa aberta passa a estar lido.
+    useEffect(() => {
+        function aoVoltarParaAba() {
+            if (document.visibilityState !== "visible") return;
+            const aberta = selectedTelefoneRef.current;
+            if (aberta && conversaNaTela()) marcarLida(String(aberta), canalFiltro);
+            agendarAtualizacao();
+        }
+        document.addEventListener("visibilitychange", aoVoltarParaAba);
+        return () => document.removeEventListener("visibilitychange", aoVoltarParaAba);
+    }, [canalFiltro, marcarLida, agendarAtualizacao]);
 
     // Realtime: aplica mudanças no state local sem refetch agressivo.
     // Eco do próprio browser (após optimistic) é ignorado via ref de janela curta
@@ -1155,17 +1195,6 @@ export function ConversasLayout() {
                 "",
                 `/conversas?telefone=${telefone}&canal=${canal}`,
             );
-
-            // Fire-and-forget — não bloqueia a navegação
-            markAsRead(telefone, canal)
-                .then(() => setClientesList((prev) =>
-                    prev.map((c) =>
-                        String(c.telefone) === String(telefone) && c.canal === canal
-                            ? { ...c, unreadCount: 0 }
-                            : c
-                    )
-                ))
-                .catch((err) => console.error("[conversas] Erro ao marcar como lida:", err));
         },
         []
     );
@@ -1174,6 +1203,15 @@ export function ConversasLayout() {
         selectedTelefoneRef.current = selectedTelefone;
         if (selectedTelefone) loadCliente(selectedTelefone, selectedCanal);
     }, [selectedTelefone, selectedCanal, loadCliente]);
+
+    // Marca como lida por qualquer caminho: clique, link com o telefone, botão
+    // voltar. Antes só o clique marcava.
+    useEffect(() => {
+        if (!selectedTelefone) return;
+        if (mobileView !== "chat" && !window.matchMedia("(min-width: 768px)").matches) return;
+        if (document.visibilityState !== "visible") return;
+        marcarLida(String(selectedTelefone), selectedCanal);
+    }, [selectedTelefone, selectedCanal, mobileView, marcarLida]);
 
     // Handlers
 
@@ -2068,146 +2106,83 @@ export function ConversasLayout() {
         </div>
     );
 
+    const buscaPorNumero = searchTerm.replace(/\D/g, "").length >= 3;
+    const temRecorte = !!searchTerm || iaFiltro !== "todos" || tipoFiltro !== "todos" || labelFiltro.length > 0;
+    const vazio: ListaVaziaProps = temRecorte
+        ? {
+            titulo: "Nada encontrado",
+            texto: searchTerm ? `Nenhuma conversa com “${searchTerm}” nesta lista.` : "Nenhuma conversa com esses filtros.",
+            acao: {
+                rotulo: "Limpar busca e filtros",
+                aoClicar: () => { setBusca(""); setIaFiltro("todos"); setTipoFiltro("todos"); filtrarPorTags([]); },
+            },
+        }
+        : aba === "aguardando"
+          ? { titulo: "Ninguém esperando", texto: "Todo mundo que escreveu nos últimos 7 dias já teve resposta." }
+          : aba === "nao_lidas"
+            ? { titulo: "Tudo lido", texto: "As mensagens novas aparecem aqui." }
+            : aba === "favoritos"
+              ? { titulo: "Nenhum favorito", texto: "Toque na estrela de uma conversa para guardar aqui." }
+              : aba === "emails"
+                ? { titulo: "Nenhum e-mail novo", texto: "As respostas de e-mail ainda não lidas aparecem aqui." }
+                : { titulo: "Nenhuma conversa ainda", texto: "Crie um lead ou espere a primeira mensagem." };
+
     return (
-        <div className="flex h-[calc(100dvh-var(--menu-baixo))] md:h-[calc(100vh-2rem)] -m-6 lg:-m-8 max-md:-mx-6 max-md:rounded-none rounded-2xl overflow-hidden bg-background max-w-[1800px] mx-auto">
+        // `data-tela-cheia` tira a margem e o teto de largura do layout do app.
+        <div data-tela-cheia className="flex h-[calc(100dvh-var(--menu-baixo))] overflow-hidden bg-background">
             {/* =================== LEFT: CLIENTE LIST =================== */}
             <div className={cn(
-                "w-full md:w-[350px] md:min-w-[350px] border-r-0 md:border-r-2 border-border flex-col bg-background bento-enter",
+                "w-full shrink-0 md:w-[325px] lg:w-[350px] xl:w-[372px] md:border-r border-[#E6DDCD] dark:border-[#2d3347] flex-col bg-[#F6F1E7] dark:bg-[#141c2c]",
                 mobileView === "list" ? "flex" : "hidden md:flex"
             )}>
-                {/* Header */}
-                <div className="px-4 pt-5 pb-3 shrink-0 border-b-2 border-border">
-                    <div className="flex items-center justify-between">
-                        <h2 className="font-display text-lg font-bold text-foreground tracking-tight">
-                            Conversas
-                        </h2>
-                        {/* Três ações numa coluna de 350px (ou 320px no mobile). Nada de
-                            media query aqui: `min-[…]` mede a JANELA, e num monitor largo os
-                            rótulos apareciam e quem estourava era a COLUNA (a armadilha do
-                            SKILL §3, com outro nome). Só "Novo Lead" tem rótulo — é o mais
-                            usado; os outros dois são ícone com title/aria-label. Assimétrico
-                            de propósito: prioridade de uso, não simetria. */}
-                        <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                                onClick={() => setShowNewLeadModal(true)}
-                                title="Novo lead"
-                                aria-label="Novo lead"
-                                className={BOTAO_CABECALHO}
-                            >
-                                <UserPlus className="w-3.5 h-3.5" />
-                                Novo Lead
-                            </button>
-                            <button
-                                onClick={() => setShowCriarTagModal(true)}
-                                title="Criar tag"
-                                aria-label="Criar tag"
-                                className={BOTAO_CABECALHO}
-                            >
-                                <Tag className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                                onClick={() => setShowRespostasModal(true)}
-                                title="Respostas rápidas"
-                                aria-label="Respostas rápidas"
-                                className={BOTAO_CABECALHO}
-                            >
-                                <Zap className="w-3.5 h-3.5" />
-                            </button>
-                        </div>
-                    </div>
-                    <div className="relative mt-3">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6366F1] dark:text-[#94a3b8]" />
-                        <Input
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            placeholder="Buscar por nome ou telefone..."
-                            className="pl-9 rounded-xl bg-[#EEF2FF] dark:bg-[#1e2536] border-[#A5B4FC] dark:border-[#4a5568] h-9 text-sm text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:text-[#94a3b8] focus:border-brand-500 focus:ring-brand-500/20"
-                        />
-                    </div>
+                <ListaCabecalho
+                    busca={busca}
+                    onBusca={setBusca}
+                    filtros={{
+                        ordem: sortOrder, onOrdem: setSortOrder,
+                        ia: iaFiltro, onIa: setIaFiltro,
+                        tipo: tipoFiltro, onTipo: setTipoFiltro,
+                        tags: labelFiltro, onTags: filtrarPorTags,
+                        todasAsTags: availableLabels,
+                    }}
+                    aba={aba}
+                    onAba={setAba}
+                    contagens={contagens}
+                    carregandoContagens={contagensDesatualizadas}
+                    onNovoLead={() => setShowNewLeadModal(true)}
+                    onCriarTag={() => setShowCriarTagModal(true)}
+                    onRespostas={() => setShowRespostasModal(true)}
+                />
 
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold text-[#6366F1] dark:text-[#94a3b8] uppercase tracking-wider">
-                            Ordenar por:
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                            <SortFilterDropdown
-                                sortOrder={sortOrder}
-                                iaFiltro={iaFiltro}
-                                tipoFiltro={tipoFiltro}
-                                onSortChange={(v) => { setIaFiltro("todos"); setSortOrder(v); }}
-                                onIaChange={(v) => setIaFiltro(v)}
-                                onTipoChange={(v) => setTipoFiltro(v)}
-                            />
-                            <LabelFilterButton
-                                selectedIds={labelFiltro}
-                                onChange={(ids) => {
-                                    setLabelFiltro(ids);
-                                    localStorage.setItem("crm_label_filtro", JSON.stringify(ids));
-                                }}
-                                availableLabels={availableLabels}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Barra de listas: compoe com ORDENAR POR, Tags, busca e canal.
-                        As contagens vem da mesma consulta da lista. */}
-                    <ListasTabBar
-                        aba={aba}
-                        onChange={setAba}
-                        contagens={contagens}
-                        carregando={contagensDesatualizadas}
-                    />
-
-                    {/* IA filter — quick row to clear current filter when active */}
-                    {iaFiltro !== "todos" && (
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-semibold text-[#6366F1] dark:text-[#94a3b8] uppercase tracking-wider">
-                                Filtro IA: {iaFiltro === "ia_ativa" ? "🤖 Ativa" : "👤 Manual"}
-                            </span>
-                            <button
-                                onClick={() => setIaFiltro("todos")}
-                                className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border border-[#C7D2FE] dark:border-[#3d4a60] text-[#6366F1] dark:text-[#94a3b8] hover:text-foreground transition-colors"
-                            >
-                                Limpar
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                {/* Barra de disparo — só aparece com tag filtrada. O público sai
-                    das tags ativas (o modal mostra e deixa desmarcar quem for). */}
+                {/* Disparo por tag: o público sai das tags ligadas (o modal
+                    mostra e deixa desmarcar quem for). */}
                 {labelFiltro.length > 0 && (
-                    <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b-2 border-border bg-brand-500/10">
-                        <Mail className="w-3.5 h-3.5 text-brand-500 dark:text-brand-400 shrink-0" />
-                        <span className="text-[11px] font-medium text-[#37352F] dark:text-[#cbd5e1] truncate">
-                            {availableLabels
-                                .filter((l) => labelFiltro.includes(l.id))
-                                .map((l) => l.name)
-                                .join(", ") || `${labelFiltro.length} tags`}
+                    <button
+                        type="button"
+                        onClick={() => setEmailBlastOpen(true)}
+                        className="mx-3 mb-3 flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#FF6B2C] px-4 text-[13px] font-bold text-[#171614] transition-colors hover:bg-[#FF8350] outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]"
+                    >
+                        <Mail className="h-4 w-4" />
+                        <span className="truncate">
+                            {labelFiltro.length === 1 ? "Enviar e-mail para esta tag" : `Enviar e-mail para ${labelFiltro.length} tags`}
                         </span>
-                        <button
-                            onClick={() => setEmailBlastOpen(true)}
-                            className="ml-auto shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-brand-500 text-white hover:bg-brand-600 transition-colors"
-                        >
-                            Enviar e-mail
-                        </button>
-                    </div>
+                    </button>
                 )}
 
                 {/* List */}
-                <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-2 py-2">
-                    {loading ? (
-                        <div className="flex items-center justify-center py-12">
-                            <Loader2 className="w-5 h-5 animate-spin text-[#6366F1] dark:text-[#94a3b8]" />
-                        </div>
-                    ) : showFilterSkeleton ? (
+                <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3 pb-3 pt-0.5">
+                    {loading || showFilterSkeleton ? (
                         <LeadListSkeleton count={7} />
-                    ) : clientesList.length === 0 ? (
-                        <div className="text-center py-12 text-sm text-[#6366F1] dark:text-[#94a3b8]">
-                            Nenhum cliente encontrado
-                        </div>
+                    ) : erroLista ? (
+                        <ListaVazia
+                            titulo="Não deu para carregar as conversas"
+                            texto="Nada foi perdido. Confira a internet e tente de novo."
+                            acao={{ rotulo: "Tentar de novo", aoClicar: () => void loadList() }}
+                        />
+                    ) : sortedLeads.length === 0 && clientesList.length >= totalEfetivo ? (
+                        <ListaVazia {...vazio} />
                     ) : (
-                        <div className="space-y-1.5 flex flex-col">
+                        <div className="flex flex-col gap-1.5">
                             {sortedLeads.map((item) => (
                                 <LeadListItem
                                     key={`${item.telefone.toString()}__${item.canal}`}
@@ -2216,6 +2191,7 @@ export function ConversasLayout() {
                                     onClick={() => handleSelectCliente(item.telefone.toString(), item.canal)}
                                     tick={tick}
                                     onToggleFavorito={() => void favoritar(item)}
+                                    mostrarTelefone={buscaPorNumero}
                                 />
                             ))}
                             {clientesList.length < totalEfetivo && (
