@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { respostaSimulada, simulacaoLigada } from "./whatsapp/simulacao";
+import { respostaSimulada, simulacaoLigada, zapiDeMentira } from "./whatsapp/simulacao";
 
 const LIGADA = { WHATSAPP_SIMULADO: "true", NODE_ENV: "development" };
 
@@ -14,6 +14,15 @@ test("nunca liga em produção nem na Vercel, mesmo com a variável esquecida", 
     assert.equal(simulacaoLigada({ ...LIGADA, NODE_ENV: "production" }), false);
     assert.equal(simulacaoLigada({ ...LIGADA, VERCEL: "1" }), false);
     assert.equal(simulacaoLigada({ WHATSAPP_SIMULADO: "true" }), false);
+});
+
+test("a Z-API de mentira só existe na própria máquina e em desenvolvimento", () => {
+    const url = "http://127.0.0.1:5000";
+    assert.equal(zapiDeMentira({ ...LIGADA, WHATSAPP_SIMULADO_URL: url }), url);
+    assert.equal(zapiDeMentira({ ...LIGADA, WHATSAPP_SIMULADO_URL: "http://exemplo.com" }), null);
+    assert.equal(zapiDeMentira({ ...LIGADA, WHATSAPP_SIMULADO_URL: "http://127.0.0.1:5000@exemplo.com" }), null);
+    assert.equal(zapiDeMentira({ ...LIGADA, NODE_ENV: "production", WHATSAPP_SIMULADO_URL: url }), null);
+    assert.equal(zapiDeMentira({ NODE_ENV: "development", WHATSAPP_SIMULADO_URL: url }), null);
 });
 
 test("cada envio devolve um messageId diferente", async () => {

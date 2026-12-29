@@ -1,6 +1,6 @@
 import { fetchWithTimeout } from "@/lib/fetch-utils";
 import { telefoneMascarado } from "@/lib/log-redact";
-import { respostaSimulada, simulacaoLigada } from "./simulacao";
+import { respostaSimulada, simulacaoLigada, zapiDeMentira } from "./simulacao";
 
 function formatPhoneZapi(telefone: string): string {
   // Grupos: ID canônico não leva prefixo 55. Aceita "<digits>-group" ou
@@ -34,6 +34,8 @@ function credenciaisZapi() {
 
 /** Única saída para a Z-API: com a simulação ligada, nada deixa o servidor. */
 async function fetchZapi(url: string, init?: RequestInit, timeoutMs?: number): Promise<Response> {
+  const mentira = zapiDeMentira();
+  if (mentira) return fetch(url.replace("https://api.z-api.io", `${mentira}/zapi`), init);
   if (simulacaoLigada()) {
     console.log("[ZAPI] SIMULADO, nada foi enviado:", new URL(url).pathname.split("/").pop());
     return respostaSimulada(url);

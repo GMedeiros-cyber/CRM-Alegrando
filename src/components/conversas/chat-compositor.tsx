@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Bot, Loader2, Paperclip, Pencil, Reply, SendHorizontal, Smile, X, Zap } from "lucide-react";
+import { Bot, Paperclip, Pencil, Reply, SendHorizontal, Smile, X, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DriveDestino } from "@/lib/actions/emails";
 import type { EmailAttachment } from "@/lib/types/email";
@@ -34,7 +34,6 @@ export interface ChatCompositorProps {
     onCancelarEdicao: () => void;
     temAnexos: boolean;
     temAudio: boolean;
-    enviando: boolean;
     onEnviar: () => void;
     onArquivos: (arquivos: File[]) => void;
     onColar: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
@@ -75,7 +74,9 @@ export function ChatCompositor(p: ChatCompositorProps) {
     }
 
     const demais = p.texto.length > MAXIMO;
-    const podeEnviar = !p.enviando && !demais && (p.temAnexos || p.texto.trim().length > 0);
+    // Variável de resposta pronta que ficou sem valor: nunca deve chegar ao cliente.
+    const sobrou = /\{(nome|atendente)\}/.exec(p.texto)?.[0];
+    const podeEnviar = !demais && !(sobrou && !p.temAnexos) && (p.temAnexos || p.texto.trim().length > 0);
     const faixa = p.editando !== null
         ? { icone: Pencil, titulo: "Editando mensagem", trecho: p.editando, fechar: p.onCancelarEdicao, rotulo: "Cancelar edição" }
         : p.resposta
@@ -138,6 +139,9 @@ export function ChatCompositor(p: ChatCompositorProps) {
                     />
                 )}
 
+                {sobrou && !gravando && !p.temAnexos && (
+                    <p role="alert" className="mx-1 mb-1 rounded-[12px] bg-[#FFE7DB] px-3 py-2 text-[12.5px] font-semibold text-[#8A2E08] dark:bg-[#5a3322] dark:text-[#FFD2BC]">Troque {sobrou} pelo nome certo antes de enviar.</p>
+                )}
                 <div className="flex items-center">
                     {!gravando && (
                         <>
@@ -207,7 +211,7 @@ export function ChatCompositor(p: ChatCompositorProps) {
                             className={cn("ml-1 flex h-10 shrink-0 items-center gap-2 rounded-[14px] bg-[#FF6B2C] px-4 text-[13px] font-bold text-[#171614] transition-colors hover:bg-[#FF8350] disabled:bg-[#E6DDCD] disabled:text-[#676057] @max-[350px]/chat:px-3 dark:disabled:bg-[#2d3347] dark:disabled:text-[#94a3b8]", FOCO)}
                         >
                             <span className="@max-[350px]/chat:hidden">{p.editando !== null ? "Salvar" : "Enviar"}</span>
-                            {p.enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
+                            <SendHorizontal className="h-4 w-4" />
                         </button>
                     )}
                 </div>

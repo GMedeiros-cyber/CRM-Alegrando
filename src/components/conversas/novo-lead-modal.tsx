@@ -1,204 +1,124 @@
 "use client";
 
-import { useState, useRef, useTransition } from "react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Loader2, Plus } from "lucide-react";
 import { createCliente } from "@/lib/actions/leads";
 import { uploadContactPhoto } from "@/lib/actions/messages";
-import { Phone, User, UserRound, UserPlus, Plus, X, Loader2 } from "lucide-react";
 import { CANAL_ATIVO } from "@/lib/canal";
+import { reduzirFoto } from "@/lib/imagem";
+import { cn } from "@/lib/utils";
+import { BOTAO_NEUTRO, BOTAO_PRINCIPAL, CAMPO, FOCO, Janela, Rotulo } from "@/components/ui/janela";
 
 interface NovoLeadModalProps {
     onClose: () => void;
+    /** Recebe o telefone como ficou no banco, com o 55. */
     onCreated: (telefone: string, canal: string) => void;
+    /** Já existe conversa com o número: abre a que está lá. */
+    onAbrir: (telefone: string, canal: string) => void;
     onToast: (toast: { type: "success" | "error"; text: string }) => void;
 }
 
-export function NovoLeadModal({ onClose, onCreated, onToast }: NovoLeadModalProps) {
-    const [newLeadForm, setNewLeadForm] = useState({ telefone: "", nome: "" });
-    // Canal fixo: festas foi encerrado. Lead novo nasce sempre em alegrando.
-    const newLeadCanal = CANAL_ATIVO;
-    const [newLeadResponsavel, setNewLeadResponsavel] = useState("");
-    const [newLeadPhoto, setNewLeadPhoto] = useState<{ file: File; preview: string } | null>(null);
-    const newLeadPhotoRef = useRef<HTMLInputElement>(null);
-    const [isCreatingLead, startCreatingLead] = useTransition();
+export function NovoLeadModal({ onClose, onCreated, onAbrir, onToast }: NovoLeadModalProps) {
+    const [telefone, setTelefone] = useState("");
+    const [nome, setNome] = useState("");
+    const [responsavel, setResponsavel] = useState("");
+    const [foto, setFoto] = useState<{ file: File; preview: string } | null>(null);
+    const [salvando, setSalvando] = useState(false);
+    const [erro, setErro] = useState<{ texto: string; existente?: string } | null>(null);
+    const arquivo = useRef<HTMLInputElement>(null);
+    useEffect(() => () => { if (foto) URL.revokeObjectURL(foto.preview); }, [foto]);
 
-    function resetAndClose() {
-        setNewLeadPhoto(null);
-        setNewLeadForm({ telefone: "", nome: "" });
-        setNewLeadResponsavel("");
-        onClose();
-    }
+    const digitos = telefone.replace(/\D/g, "");
+    // DDD + número, com ou sem o 55 na frente.
+    const valido = /^(55)?[1-9]\d9?\d{8}$/.test(digitos);
 
-    function handleCreateLead() {
-        const tel = newLeadForm.telefone.replace(/\D/g, "").trim();
-        if (!tel || tel.length < 8) {
-            onToast({ type: "error", text: "Telefone inválido." });
-            return;
-        }
-        startCreatingLead(async () => {
-            try {
-                let fotoUrl: string | null = null;
-
-                // Upload photo via server action if selected
-                if (newLeadPhoto) {
-                    const fd = new FormData();
-                    fd.append("file", newLeadPhoto.file);
-                    fd.append("telefone", tel);
-                    const uploadResult = await uploadContactPhoto(fd);
-                    if (uploadResult.success && uploadResult.url) {
-                        fotoUrl = uploadResult.url;
-                    } else {
-                        onToast({ type: "error", text: `Foto não salva: ${uploadResult.error || "erro desconhecido"}` });
-                    }
-                }
-
-                await createCliente({
-                    telefone: tel,
-                    nome: newLeadForm.nome.trim() || null,
-                    fotoUrl,
-                    canal: newLeadCanal,
-                    responsavel: newLeadResponsavel.trim() || null,
-                    aniversariante: null,
-                });
-                setNewLeadForm({ telefone: "", nome: "" });
-                        setNewLeadResponsavel("");
-                        setNewLeadPhoto(null);
-                onToast({ type: "success", text: "Lead criado com sucesso!" });
-                onClose();
-                onCreated(tel, newLeadCanal);
-            } catch (err) {
-                onToast({ type: "error", text: `Erro ao criar lead: ${err}` });
+    async function criar(e: React.FormEvent) {
+        e.preventDefault();
+        if (salvando) return;
+        if (!valido) { setErro({ texto: "Confira o telefone: DDD e número, como 11 98765-4321." }); return; }
+        setSalvando(true);
+        setErro(null);
+        try {
+            let fotoUrl: string | null = null;
+            if (foto) {
+                const fd = new FormData();
+                fd.append("file", await reduzirFoto(foto.file));
+                fd.append("telefone", digitos);
+                const r = await uploadContactPhoto(fd);
+                if (r.success && r.url) fotoUrl = r.url;
+                else onToast({ type: "error", text: "O contato foi criado sem a foto, que não subiu." });
             }
-        });
+            const res = await createCliente({
+                telefone: digitos,
+                nome: nome.trim() || null,
+                fotoUrl,
+                canal: CANAL_ATIVO,
+                responsavel: responsavel.trim() || null,
+                aniversariante: null,
+            });
+            if (!res.success) { setErro({ texto: res.error, existente: res.existente }); return; }
+            onToast({ type: "success", text: "Lead criado" });
+            onClose();
+            onCreated(res.telefone, CANAL_ATIVO);
+        } catch (err) {
+            console.error("[novo-lead]", err);
+            setErro({ texto: "Não deu para criar agora. Confira a internet e tente de novo." });
+        } finally {
+            setSalvando(false);
+        }
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#191918]/30 dark:bg-black/60 backdrop-blur-sm animate-in fade-in">
-            <div className="bg-[#F7F7F5] dark:bg-[#0f1829] border-2 border-[#C7D2FE] dark:border-[#3d4a60] rounded-2xl shadow-2xl w-[380px] max-w-[90vw] p-6 animate-in zoom-in-95">
-                <div className="flex items-center justify-between mb-5">
-                    <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-brand-500/20 flex items-center justify-center">
-                            <UserPlus className="w-4 h-4 text-brand-400" />
-                        </div>
-                        <h3 className="font-display text-base font-bold text-[#191918] dark:text-white">
-                            Novo Lead
-                        </h3>
+        <Janela
+            titulo="Novo lead"
+            texto="Só o telefone é obrigatório."
+            onFechar={onClose}
+            travada={salvando}
+            rodape={
+                <>
+                    <button type="button" onClick={onClose} disabled={salvando} className={cn(BOTAO_NEUTRO, "flex-1")}>Cancelar</button>
+                    <button type="submit" form="novo-lead" disabled={salvando || !digitos} className={cn(BOTAO_PRINCIPAL, "flex-1")}>
+                        {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                        {salvando ? "Criando" : "Criar lead"}
+                    </button>
+                </>
+            }
+        >
+            <form id="novo-lead" onSubmit={(e) => void criar(e)} className="flex flex-col gap-4">
+                <input
+                    ref={arquivo}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) setFoto({ file, preview: URL.createObjectURL(file) });
+                        e.target.value = "";
+                    }}
+                />
+                <button type="button" onClick={() => arquivo.current?.click()} aria-label={foto ? "Trocar a foto" : "Escolher uma foto"} className={cn("flex h-20 w-20 items-center justify-center self-center overflow-hidden rounded-full bg-white text-[#676057] hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:text-[#94a3b8] dark:hover:bg-[#2d3347]", FOCO)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {foto ? <img src={foto.preview} alt="" className="h-full w-full object-cover" /> : <Camera className="h-6 w-6" />}
+                </button>
+                <div>
+                    <Rotulo htmlFor="lead-telefone">Telefone</Rotulo>
+                    <input id="lead-telefone" type="tel" inputMode="tel" autoFocus value={telefone} aria-invalid={!!erro} onChange={(e) => { setTelefone(e.target.value); setErro(null); }} placeholder="11 98765-4321" className={cn(CAMPO, "h-11")} />
+                </div>
+                <div>
+                    <Rotulo htmlFor="lead-nome" ajuda="opcional">Nome</Rotulo>
+                    <input id="lead-nome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={200} placeholder="Escola ou contato" className={cn(CAMPO, "h-11")} />
+                </div>
+                <div>
+                    <Rotulo htmlFor="lead-responsavel" ajuda="opcional">Responsável</Rotulo>
+                    <input id="lead-responsavel" value={responsavel} onChange={(e) => setResponsavel(e.target.value)} maxLength={200} placeholder="Quem atende na escola" className={cn(CAMPO, "h-11")} />
+                </div>
+                {erro && (
+                    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] bg-[#FBE9E7] px-3.5 py-2.5 text-[13px] font-semibold text-[#8F1D17] dark:bg-[#4a2320] dark:text-[#FFC2BB]">
+                        <span className="min-w-0 flex-1">{erro.texto}</span>
+                        {erro.existente && <button type="button" onClick={() => { onClose(); onAbrir(erro.existente!, CANAL_ATIVO); }} className={cn("h-9 rounded-full bg-[#171614] px-3.5 text-[12.5px] font-bold text-white dark:bg-white dark:text-[#171614]", FOCO)}>Abrir a conversa</button>}
                     </div>
-                    <button
-                        onClick={resetAndClose}
-                        className="p-1.5 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
-                </div>
-
-                {/* Avatar picker */}
-                <div className="flex justify-center mb-4">
-                    <input
-                        ref={newLeadPhotoRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) setNewLeadPhoto({ file, preview: URL.createObjectURL(file) });
-                            e.target.value = "";
-                        }}
-                    />
-                    <button
-                        type="button"
-                        onClick={() => newLeadPhotoRef.current?.click()}
-                        className="relative w-20 h-20 rounded-full border-2 border-dashed border-[#A5B4FC] dark:border-[#4a5568] hover:border-brand-500 bg-[#EEF2FF] dark:bg-[#1e2536]/60 hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] transition-colors overflow-hidden group"
-                        title="Adicionar foto"
-                    >
-                        {newLeadPhoto ? (
-                            <>
-                                <img src={newLeadPhoto.preview} alt="foto" className="w-full h-full object-cover" />
-                                <div className="absolute inset-0 bg-[#191918]/20 dark:bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                    <Plus className="w-5 h-5 text-[#191918] dark:text-white" />
-                                </div>
-                            </>
-                        ) : (
-                            <div className="flex flex-col items-center justify-center gap-1 h-full text-[#6366F1] dark:text-[#94a3b8] group-hover:text-brand-400 transition-colors">
-                                <Plus className="w-6 h-6" />
-                                <span className="text-[10px] font-medium">Foto</span>
-                            </div>
-                        )}
-                    </button>
-                </div>
-
-                <div className="space-y-3">
-                    <div className="space-y-1">
-                        <Label className="text-[10px] font-semibold text-[#37352F] dark:text-[#cbd5e1] uppercase tracking-wider flex items-center gap-1">
-                            <Phone className="w-3 h-3" />
-                            Telefone *
-                        </Label>
-                        <Input
-                            value={newLeadForm.telefone}
-                            onChange={(e) => setNewLeadForm((f) => ({ ...f, telefone: e.target.value }))}
-                            placeholder="5511999999999"
-                            className="rounded-lg h-9 text-sm bg-[#EEF2FF] dark:bg-[#1e2536] border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:text-[#94a3b8]"
-                            autoFocus
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-[10px] font-semibold text-[#37352F] dark:text-[#cbd5e1] uppercase tracking-wider flex items-center gap-1">
-                            <User className="w-3 h-3" />
-                            Nome
-                        </Label>
-                        <Input
-                            value={newLeadForm.nome}
-                            onChange={(e) => setNewLeadForm((f) => ({ ...f, nome: e.target.value }))}
-                            placeholder="Nome do contato (opcional)"
-                            className="rounded-lg h-9 text-sm bg-[#EEF2FF] dark:bg-[#1e2536] border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:text-[#94a3b8]"
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter") handleCreateLead();
-                            }}
-                        />
-                    </div>
-                    {(
-                        <div className="space-y-1">
-                            <Label className="text-[10px] font-semibold text-[#37352F] dark:text-[#cbd5e1] uppercase tracking-wider flex items-center gap-1">
-                                <UserRound className="w-3 h-3" />
-                                Responsável
-                            </Label>
-                            <Input
-                                value={newLeadResponsavel}
-                                onChange={(e) => setNewLeadResponsavel(e.target.value)}
-                                placeholder="Nome do responsável"
-                                className="rounded-lg h-9 text-sm bg-[#EEF2FF] dark:bg-[#1e2536] border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:placeholder:text-[#64748b]"
-                                onKeyDown={(e) => {
-                                    if (e.key === "Enter") handleCreateLead();
-                                }}
-                            />
-                        </div>
-                    )}
-                </div>
-
-                <div className="flex gap-2 mt-5">
-                    <button
-                        onClick={resetAndClose}
-                        className="flex-1 h-9 rounded-lg border border-[#A5B4FC] dark:border-[#4a5568] text-sm font-medium text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] transition-colors"
-                    >
-                        Cancelar
-                    </button>
-                    <button
-                        onClick={handleCreateLead}
-                        disabled={isCreatingLead || !newLeadForm.telefone.trim()}
-                        className="flex-1 h-9 rounded-lg bg-brand-500 text-[#191918] dark:text-white text-sm font-semibold hover:bg-brand-600 disabled:opacity-50 transition-colors shadow-lg shadow-brand-500/25 flex items-center justify-center gap-1.5"
-                    >
-                        {isCreatingLead ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                            <>
-                                <Plus className="w-3.5 h-3.5" />
-                                Criar Lead
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
-        </div>
+                )}
+            </form>
+        </Janela>
     );
 }

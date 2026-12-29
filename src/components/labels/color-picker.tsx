@@ -35,7 +35,7 @@ export function ColorPicker({ value, onChange, nomePrevia, compact = false }: {
                         onClick={() => onChange(p.hex)}
                         style={{ backgroundColor: p.hex }}
                         className={cn(
-                            "w-6 h-6 rounded-full border-2 transition-transform",
+                            "h-8 w-8 rounded-full border-2 outline-none transition-transform focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]",
                             atual === p.hex ? "border-foreground scale-110" : "border-black/10 dark:border-white/20 hover:scale-105",
                         )}
                     />
@@ -45,13 +45,13 @@ export function ColorPicker({ value, onChange, nomePrevia, compact = false }: {
                 fixa 200×200 e a classe de arbitrary-variant não passou por cima. */}
             <HexColorPicker color={atual} onChange={onChange} style={{ width: "100%", height: compact ? 96 : 128 }} />
             <div className="flex items-center gap-2">
-                <span className="text-[11px] text-[#6366F1] dark:text-[#94a3b8]">Hex</span>
+                <span className="text-[12.5px] text-[#676057] dark:text-[#94a3b8]">Código</span>
                 <HexColorInput
                     color={atual}
                     onChange={onChange}
                     prefixed
                     aria-label="Cor em hexadecimal"
-                    className="w-24 px-2 py-1 rounded-md text-[12px] font-mono bg-[#F7F7F5] dark:bg-[#0f1829] border border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white"
+                    className="w-24 h-9 px-3 rounded-[12px] text-[13px] bg-white dark:bg-[#0f1829] border border-[#E6DDCD] outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:border-[#4a5568] text-[#191918] dark:text-white"
                 />
                 <span
                     style={estiloTag(atual)}

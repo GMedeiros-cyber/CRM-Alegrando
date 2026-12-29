@@ -48,11 +48,16 @@ export function useRespostasRapidasMenu(opts: {
     }
 
     // Carrega na primeira abertura; o modal de gestão chama `recarregar`.
-    const recarregar = useCallback(() => listRespostasRapidas().then(setRespostas), []);
+    const [falhou, setFalhou] = useState(false);
+    const recarregar = useCallback(() => listRespostasRapidas()
+        .then((r) => { setRespostas(r); setFalhou(false); })
+        .catch(() => setFalhou(true)), []);
     useEffect(() => {
         if (!aberto || respostas !== null) return;
         let vivo = true;
-        listRespostasRapidas().then(r => { if (vivo) setRespostas(r); });
+        listRespostasRapidas()
+            .then(r => { if (vivo) { setRespostas(r); setFalhou(false); } })
+            .catch(() => { if (vivo) setFalhou(true); });
         return () => { vivo = false; };
     }, [aberto, respostas]);
 
@@ -84,7 +89,7 @@ export function useRespostasRapidasMenu(opts: {
         return false;
     }, [aberto, itens, indiceValido, fechar, inserir]);
 
-    return { aberto, query, itens, indice: indiceValido, setIndice, carregando: aberto && respostas === null, inserir, fechar, alternar, onKeyDown, recarregar };
+    return { aberto, query, itens, indice: indiceValido, setIndice, carregando: aberto && respostas === null && !falhou, falhou, inserir, fechar, alternar, onKeyDown, recarregar };
 }
 
 export type RespostasRapidasMenuState = ReturnType<typeof useRespostasRapidasMenu>;
@@ -135,7 +140,7 @@ export function RespostasRapidasMenu({ menu, onGerenciar }: {
                 )}
                 {!menu.carregando && menu.itens.length === 0 && (
                     <li className="px-4 py-2 text-[13px] text-[#676057] dark:text-[#94a3b8]">
-                        {menu.query ? <>Nenhuma resposta para “/{menu.query}”.</> : "Nenhuma resposta cadastrada ainda."}
+                        {menu.falhou ? "Não deu para carregar as respostas. Feche e abra de novo." : menu.query ? <>Nenhuma resposta para “/{menu.query}”.</> : "Nenhuma resposta cadastrada ainda."}
                     </li>
                 )}
                 {menu.itens.map((r, i) => (

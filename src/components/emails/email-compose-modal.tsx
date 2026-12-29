@@ -38,6 +38,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { isEditorEmpty } from "@/lib/email/editor";
 import { isValidEmail } from "@/lib/email/format";
 import type { Label } from "@/lib/types/labels";
+import { ArrasteParaConfirmar } from "@/components/ui/botao-vidro";
 
 const PAGE_SIZE = 50;
 
@@ -126,7 +127,9 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
 
     const [view, setView] = useState<"compose" | "confirm">("compose");
     const [error, setError] = useState("");
-    const [sending, startSending] = useTransition();
+    const [enviandoSo, startSending] = useTransition();
+    const [enviandoMassa, setEnviandoMassa] = useState(false);
+    const sending = enviandoSo || enviandoMassa;
 
     const anexos = useEmailAttachments(setError);
     const { attachments, uploading } = anexos;
@@ -265,9 +268,10 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
         !uploading &&
         (!scheduleOpen || Boolean(scheduledFor));
 
-    function doSend() {
+    /** Devolve se foi. O "arraste para enviar" precisa saber para voltar ao começo. */
+    async function enviar(): Promise<boolean> {
         setError("");
-        startSending(async () => {
+        try {
             const result =
                 target.mode === "lead"
                     ? await sendEmailToLead({
@@ -290,8 +294,9 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
 
             if (!result.ok) {
                 setError(result.error);
-                setView("compose");
-                return;
+                // No disparo a pessoa fica na conferência: voltar para a escrita
+                // escondia o erro embaixo da lista de leads.
+                return false;
             }
 
             const when = result.scheduled
@@ -309,7 +314,20 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
             });
             onSent?.();
             onOpenChange(false);
-        });
+            return true;
+        } catch (err) {
+            console.error("[email] envio:", err);
+            setError(
+                target.mode === "tags"
+                    ? "A conexão caiu durante o envio. Confira em E-mails o que já saiu antes de tentar de novo."
+                    : "Não deu para enviar. Confira a internet e tente de novo.",
+            );
+            return false;
+        }
+    }
+
+    function doSend() {
+        startSending(async () => { await enviar(); });
     }
 
     /** Individual vai direto; disparo em massa passa pela confirmação. */
@@ -337,7 +355,7 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
                         {recipientCount === 1 ? "lead" : "leads"}?
                     </DialogTitle>
                     <DialogDescription>
-                        Confira antes de disparar — o envio não pode ser desfeito.
+                        Confira antes de enviar: não dá para desfazer.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -385,25 +403,34 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
 
                 {error && <ErrorBox message={error} />}
 
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
                     <button
                         type="button"
                         onClick={() => setView("compose")}
                         disabled={sending}
-                        className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted transition-colors disabled:opacity-40"
+                        className="flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-40"
                     >
                         <ArrowLeft className="w-3.5 h-3.5" />
                         Voltar
                     </button>
-                    <button
-                        type="button"
-                        onClick={doSend}
-                        disabled={sending}
-                        className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 transition-colors disabled:opacity-40"
-                    >
-                        {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                        {sending ? "Enviando..." : sendLabel}
-                    </button>
+                    {/* Arrastar, e não clicar: disparo para dezenas de escolas não
+                        tem volta, e um clique a mais já aconteceu. Pelo teclado,
+                        as setas ou End levam até o fim. */}
+                    <div className="min-w-0 flex-1">
+                        <ArrasteParaConfirmar
+                            trabalhando={scheduleOpen ? "Programando" : "Enviando"}
+                            pronto={scheduleOpen ? "Programado" : "Enviado"}
+                            falhou="Não foi. Arraste de novo"
+                            aoConfirmar={async () => {
+                                setEnviandoMassa(true);
+                                const foi = await enviar();
+                                setEnviandoMassa(false);
+                                if (!foi) throw new Error("envio recusado");
+                            }}
+                        >
+                            {`Arraste para ${scheduleOpen ? "programar" : "enviar"} a ${recipientCount}`}
+                        </ArrasteParaConfirmar>
+                    </div>
                 </div>
             </>
         );

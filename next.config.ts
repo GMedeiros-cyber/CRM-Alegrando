@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
 const nextConfig: NextConfig = {
   experimental: {
@@ -56,4 +57,26 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * Só no `npm run testar`: troca o login do Clerk por um de mentira e usa outra
+ * pasta de saída. Precisa das DUAS condições. A fase vem do próprio comando, e
+ * `next build` nunca é a de desenvolvimento: a variável esquecida num deploy
+ * não abre o CRM.
+ */
+const nextConfigDeTeste: NextConfig = {
+  ...nextConfig,
+  distDir: ".next-teste",
+  typescript: { tsconfigPath: "testes/tsconfig.json" },
+  devIndicators: false,
+  images: { unoptimized: true, remotePatterns: [{ protocol: "http", hostname: "127.0.0.1" }] },
+  turbopack: {
+    resolveAlias: {
+      "@clerk/nextjs": "./testes/clerk-falso.tsx",
+      "@clerk/nextjs/server": "./testes/clerk-servidor-falso.ts",
+    },
+  },
+};
+
+export default function config(phase: string): NextConfig {
+  return phase === PHASE_DEVELOPMENT_SERVER && process.env.CRM_TESTE === "1" ? nextConfigDeTeste : nextConfig;
+}

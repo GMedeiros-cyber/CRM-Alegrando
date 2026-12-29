@@ -1,216 +1,177 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-    createRespostaRapida,
-    deleteRespostaRapida,
-    listRespostasRapidas,
-    updateRespostaRapida,
-} from "@/lib/actions/respostas-rapidas";
-import type { RespostaRapida } from "@/lib/respostas-rapidas";
+import { createRespostaRapida, deleteRespostaRapida, listRespostasRapidas, updateRespostaRapida } from "@/lib/actions/respostas-rapidas";
+import { aplicarPlaceholders, type RespostaRapida, type ValoresPlaceholder } from "@/lib/respostas-rapidas";
+import { Switch } from "@/components/ui/switch";
+import { BOTAO_ESCURO, BOTAO_PRINCIPAL, CAMPO, FOCO, Janela, Rotulo } from "@/components/ui/janela";
 
 type Form = { atalho: string; titulo: string; conteudo: string; ativo: boolean };
-const FORM_VAZIO: Form = { atalho: "/", titulo: "", conteudo: "", ativo: true };
+const VAZIO: Form = { atalho: "/", titulo: "", conteudo: "", ativo: true };
+const VARIAVEIS = [{ rotulo: "Nome do cliente", valor: "{nome}" }, { rotulo: "Quem atende", valor: "{atendente}" }];
 
-/**
- * Gestão das respostas rápidas. Um modal, dois caminhos até ele (botão do
- * cabeçalho e "Gerenciar respostas" no menu da "/"). Lista + formulário
- * inline: com 10–15 itens não precisa de mais.
- */
-export function RespostasRapidasModal({ onClose, onChanged, onToast }: {
+/** Lista de um lado, edição do outro. No celular, uma de cada vez. */
+export function RespostasRapidasModal({ onClose, onChanged, onToast, exemplo }: {
     onClose: () => void;
-    /** Chamado após qualquer escrita — o menu da "/" recarrega a lista. */
+    /** Após qualquer escrita, para o menu da "/" recarregar. */
     onChanged: () => void;
     onToast: (t: { type: "success" | "error"; text: string }) => void;
+    /** Nomes usados na prévia "como o cliente vê". */
+    exemplo: ValoresPlaceholder;
 }) {
     const [itens, setItens] = useState<RespostaRapida[] | null>(null);
-    const [editando, setEditando] = useState<string | "nova" | null>(null);
-    const [form, setForm] = useState<Form>(FORM_VAZIO);
-    const [busy, setBusy] = useState(false);
-    const [apagando, setApagando] = useState<RespostaRapida | null>(null);
+    const [falhou, setFalhou] = useState(false);
+    const [aberta, setAberta] = useState<string | null>(null);
+    const [form, setForm] = useState<Form>(VAZIO);
+    const [erro, setErro] = useState<string | null>(null);
+    const [ocupado, setOcupado] = useState(false);
+    const [confirmando, setConfirmando] = useState<string | null>(null);
+    const texto = useRef<HTMLTextAreaElement>(null);
 
+    const carregar = useCallback(() => {
+        setFalhou(false);
+        return listRespostasRapidas(true).then(setItens).catch(() => setFalhou(true));
+    }, []);
     useEffect(() => {
         let vivo = true;
-        listRespostasRapidas(true).then(r => { if (vivo) setItens(r); });
+        listRespostasRapidas(true).then((r) => { if (vivo) setItens(r); }).catch(() => { if (vivo) setFalhou(true); });
         return () => { vivo = false; };
     }, []);
 
-    useEffect(() => {
-        function onEsc(e: KeyboardEvent) {
-            if (e.key !== "Escape") return;
-            if (apagando) setApagando(null);
-            else if (editando) setEditando(null);
-            else onClose();
+    function abrir(r: RespostaRapida | null) {
+        setForm(r ? { atalho: r.atalho, titulo: r.titulo, conteudo: r.conteudo, ativo: r.ativo } : VAZIO);
+        setAberta(r?.id ?? "nova");
+        setErro(null);
+        setConfirmando(null);
+    }
+
+    function inserir(valor: string) {
+        const el = texto.current;
+        const a = el?.selectionStart ?? form.conteudo.length;
+        const b = el?.selectionEnd ?? a;
+        setForm({ ...form, conteudo: form.conteudo.slice(0, a) + valor + form.conteudo.slice(b) });
+        requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + valor.length, a + valor.length); });
+    }
+
+    async function salvar(e: React.FormEvent) {
+        e.preventDefault();
+        if (!aberta || ocupado) return;
+        setOcupado(true);
+        setErro(null);
+        try {
+            const res = aberta === "nova" ? await createRespostaRapida(form) : await updateRespostaRapida({ id: aberta, ...form });
+            if (!res.ok) { setErro(res.error); return; }
+            const r = res.resposta;
+            setItens((prev) => {
+                const lista = (prev ?? []).filter((i) => i.id !== r.id);
+                return [...lista, r].sort((a, b) => a.ordem - b.ordem || a.titulo.localeCompare(b.titulo, "pt-BR"));
+            });
+            setAberta(null);
+            onChanged();
+            onToast({ type: "success", text: aberta === "nova" ? "Resposta criada" : "Resposta salva" });
+        } catch {
+            setErro("Não deu para salvar. Confira a internet e tente de novo.");
+        } finally {
+            setOcupado(false);
         }
-        document.addEventListener("keydown", onEsc);
-        return () => document.removeEventListener("keydown", onEsc);
-    }, [apagando, editando, onClose]);
-
-    function abrirNova() { setForm(FORM_VAZIO); setEditando("nova"); }
-    function abrirEdicao(r: RespostaRapida) {
-        setForm({ atalho: r.atalho, titulo: r.titulo, conteudo: r.conteudo, ativo: r.ativo });
-        setEditando(r.id);
     }
 
-    async function salvar() {
-        if (!editando) return;
-        setBusy(true);
-        const res = editando === "nova"
-            ? await createRespostaRapida(form)
-            : await updateRespostaRapida({ id: editando, ...form });
-        setBusy(false);
-        if (!res.ok) { onToast({ type: "error", text: res.error }); return; }
-        setItens(prev => {
-            const lista = prev ?? [];
-            const existe = lista.some(i => i.id === res.resposta.id);
-            const nova = existe ? lista.map(i => (i.id === res.resposta.id ? res.resposta : i)) : [...lista, res.resposta];
-            return nova.sort((a, b) => a.ordem - b.ordem || a.titulo.localeCompare(b.titulo, "pt-BR"));
-        });
-        setEditando(null);
-        onChanged();
-        onToast({ type: "success", text: editando === "nova" ? "Resposta criada." : "Resposta atualizada." });
+    async function apagar(r: RespostaRapida) {
+        setOcupado(true);
+        try {
+            const res = await deleteRespostaRapida(r.id);
+            if (!res.ok) { onToast({ type: "error", text: res.error }); return; }
+            setItens((prev) => (prev ?? []).filter((i) => i.id !== r.id));
+            if (aberta === r.id) setAberta(null);
+            onChanged();
+            onToast({ type: "success", text: "Resposta apagada" });
+        } catch {
+            onToast({ type: "error", text: "Não deu para apagar. Tente de novo." });
+        } finally {
+            setOcupado(false);
+            setConfirmando(null);
+        }
     }
-
-    async function confirmarApagar() {
-        if (!apagando) return;
-        setBusy(true);
-        const res = await deleteRespostaRapida(apagando.id);
-        setBusy(false);
-        if (!res.ok) { onToast({ type: "error", text: res.error }); return; }
-        setItens(prev => (prev ?? []).filter(i => i.id !== apagando.id));
-        setApagando(null);
-        onChanged();
-        onToast({ type: "success", text: "Resposta apagada." });
-    }
-
-    const campo = "w-full px-3 py-2 rounded-lg text-sm bg-[#EEF2FF] dark:bg-[#1e2536] border border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:placeholder:text-[#94a3b8] focus:border-brand-500 focus:ring-[3px] focus:ring-brand-500/20 outline-none";
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#191918]/30 dark:bg-black/60 backdrop-blur-sm animate-in fade-in p-4">
-            <div
-                role="dialog"
-                aria-label="Respostas rápidas"
-                className="bg-[#F7F7F5] dark:bg-[#0f1829] border-2 border-[#C7D2FE] dark:border-[#3d4a60] rounded-2xl shadow-2xl w-[560px] max-w-full max-h-[85vh] flex flex-col animate-in zoom-in-95"
-            >
-                <div className="flex items-center justify-between px-5 pt-5 pb-3">
-                    <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-brand-500/20 flex items-center justify-center">
-                            <Zap className="w-4 h-4 text-brand-400" />
+        <Janela titulo="Respostas rápidas" texto="Na conversa, digite / e escolha. O texto entra na caixa para você revisar." onFechar={onClose} travada={ocupado} largura="sm:max-w-[820px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+                <div className={cn("flex flex-col gap-1.5", aberta && "max-md:hidden")}>
+                    {falhou ? (
+                        <div className="rounded-[18px] bg-white p-5 text-center text-[13px] text-[#676057] dark:bg-[#1e2536] dark:text-[#94a3b8]">
+                            Não deu para carregar as respostas.
+                            <button type="button" onClick={() => void carregar()} className={cn(BOTAO_ESCURO, "mx-auto mt-3 h-10")}>Tentar de novo</button>
                         </div>
-                        <h3 className="font-display text-base font-bold text-[#191918] dark:text-white">Respostas rápidas</h3>
-                    </div>
-                    <button onClick={onClose} aria-label="Fechar" className="p-1.5 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors">
-                        <X className="w-4 h-4" />
-                    </button>
-                </div>
-                <p className="px-5 pb-3 text-xs text-[#6366F1] dark:text-[#94a3b8]">
-                    Digite <span className="font-mono">/</span> na caixa vazia do chat para usar. <span className="font-mono">{"{nome}"}</span> vira o primeiro nome do lead e <span className="font-mono">{"{atendente}"}</span> o seu — o texto entra na caixa para você revisar antes de enviar.
-                </p>
-
-                <div className="flex-1 overflow-y-auto px-5 pb-2 space-y-1.5">
-                    {itens === null && <div className="py-6 text-center text-sm text-[#6366F1] dark:text-[#94a3b8]"><Loader2 className="w-4 h-4 animate-spin inline" /></div>}
-                    {itens?.map(r => (
-                        editando === r.id
-                            ? <Formulario key={r.id} form={form} setForm={setForm} busy={busy} onSalvar={salvar} onCancelar={() => setEditando(null)} campo={campo} />
-                            : (
-                                <div key={r.id} className={cn("group/item flex items-start gap-3 rounded-xl px-3 py-2 border border-transparent hover:border-[#C7D2FE] dark:hover:border-[#3d4a60] hover:bg-[#EEF2FF]/60 dark:hover:bg-[#1e2536]/60 transition-colors", !r.ativo && "opacity-50")}>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-mono text-[11px] text-brand-500 dark:text-brand-400">{r.atalho}</span>
-                                            <span className="text-sm font-medium text-[#191918] dark:text-white truncate">{r.titulo}</span>
-                                            {!r.ativo && <span className="text-[10px] uppercase font-semibold text-[#6366F1] dark:text-[#94a3b8]">inativa</span>}
-                                        </div>
-                                        <p className="text-xs text-[#37352F] dark:text-[#cbd5e1] whitespace-pre-line line-clamp-2">{r.conteudo}</p>
-                                    </div>
-                                    {/* Ações sempre visíveis: toque não tem hover (SKILL §3). */}
-                                    <div className="flex items-center gap-0.5 shrink-0">
-                                        <button type="button" onClick={() => abrirEdicao(r)} title="Editar" aria-label={`Editar ${r.titulo}`} className="p-1.5 rounded-lg text-[#6366F1] dark:text-[#94a3b8] hover:bg-brand-500/15 hover:text-brand-500 transition-colors"><Pencil className="w-3.5 h-3.5" /></button>
-                                        <button type="button" onClick={() => setApagando(r)} title="Apagar" aria-label={`Apagar ${r.titulo}`} className="p-1.5 rounded-lg text-[#6366F1] dark:text-[#94a3b8] hover:bg-rose-500/15 hover:text-rose-500 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
-                                    </div>
-                                </div>
-                            )
-                    ))}
-                    {editando === "nova" && <Formulario form={form} setForm={setForm} busy={busy} onSalvar={salvar} onCancelar={() => setEditando(null)} campo={campo} />}
+                    ) : itens === null ? (
+                        Array.from({ length: 4 }, (_, i) => <div key={i} className="h-[60px] animate-pulse rounded-[18px] bg-white dark:bg-[#1e2536]" />)
+                    ) : itens.length === 0 ? (
+                        <p className="rounded-[18px] bg-white p-5 text-center text-[13px] text-[#676057] dark:bg-[#1e2536] dark:text-[#94a3b8]">Nenhuma resposta ainda. Crie a primeira com o que você mais repete.</p>
+                    ) : (
+                        <ul className="flex flex-col gap-1.5 md:max-h-[420px] md:overflow-y-auto">
+                            {itens.map((r) => {
+                                const sel = aberta === r.id;
+                                return (
+                                    <li key={r.id} className={cn("flex items-center rounded-[18px] pr-1.5", sel ? "bg-[#171614] text-white dark:bg-[#3d4a60]" : "bg-white text-[#171614] dark:bg-[#1e2536] dark:text-white")}>
+                                        <button type="button" onClick={() => abrir(r)} aria-current={sel || undefined} className={cn("min-w-0 flex-1 rounded-[18px] px-3.5 py-2.5 text-left", FOCO)}>
+                                            <span className="flex gap-1.5 text-[13.5px] font-bold">
+                                                <span className={cn("shrink-0", sel ? "text-[#FF9A6E]" : "text-[#B23C0C] dark:text-[#FF9A6E]")}>{r.atalho}</span>
+                                                <span className="truncate">{r.titulo}</span>
+                                            </span>
+                                            <span className={cn("block truncate text-[12.5px]", sel ? "text-[#C9C1B3] dark:text-[#cbd5e1]" : "text-[#676057] dark:text-[#94a3b8]")}>{r.ativo ? r.conteudo : "Escondida do menu"}</span>
+                                        </button>
+                                        {confirmando === r.id ? (
+                                            <>
+                                                <button type="button" onClick={() => setConfirmando(null)} className={cn("h-9 rounded-full px-2.5 text-[12.5px] font-bold", FOCO)}>Não</button>
+                                                <button type="button" autoFocus disabled={ocupado} onClick={() => void apagar(r)} aria-label={`Confirmar: apagar ${r.titulo}`} className={cn("h-9 rounded-full bg-[#B3261E] px-3 text-[12.5px] font-bold text-white", FOCO)}>Apagar</button>
+                                            </>
+                                        ) : (
+                                            <button type="button" onClick={() => setConfirmando(r.id)} aria-label={`Apagar ${r.titulo}`} title="Apagar" className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full opacity-70 hover:opacity-100", FOCO)}><Trash2 className="h-4 w-4" /></button>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                    <button type="button" onClick={() => abrir(null)} className={cn(BOTAO_ESCURO, "mt-1.5")}><Plus className="h-4 w-4" />Nova resposta</button>
                 </div>
 
-                <div className="px-5 py-3 border-t border-[#C7D2FE] dark:border-[#3d4a60]">
-                    <button
-                        type="button"
-                        onClick={abrirNova}
-                        disabled={editando === "nova"}
-                        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-brand-500 text-white hover:bg-brand-600 disabled:opacity-40 transition-colors"
-                    >
-                        <Plus className="w-4 h-4" /> Nova resposta
-                    </button>
-                </div>
-            </div>
-
-            {apagando && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setApagando(null)}>
-                    <div role="alertdialog" onClick={e => e.stopPropagation()} className="bg-[#F7F7F5] dark:bg-[#0f1829] border-2 border-[#C7D2FE] dark:border-[#3d4a60] rounded-2xl shadow-2xl w-[360px] max-w-full p-5">
-                        <p className="text-sm text-[#191918] dark:text-white">Apagar <b>{apagando.atalho}</b> — {apagando.titulo}?</p>
-                        <p className="text-xs text-[#6366F1] dark:text-[#94a3b8] mt-1">Se for só esconder por um tempo, prefira desmarcar “Ativa” na edição.</p>
-                        <div className="flex gap-2 mt-4">
-                            <button type="button" onClick={() => setApagando(null)} className="flex-1 px-3 py-2 rounded-xl text-sm border border-[#A5B4FC] dark:border-[#4a5568] text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536]">Cancelar</button>
-                            <button type="button" onClick={confirmarApagar} disabled={busy} className="flex-1 px-3 py-2 rounded-xl text-sm font-semibold bg-rose-500/20 border border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/30 disabled:opacity-40">
-                                {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : "Apagar"}
-                            </button>
+                {aberta ? (
+                    <form onSubmit={(e) => void salvar(e)} className="flex flex-col gap-3.5 rounded-[22px] bg-white p-4 dark:bg-[#1e2536]">
+                        <button type="button" onClick={() => setAberta(null)} className={cn("flex h-9 items-center gap-1.5 self-start rounded-full text-[13px] font-bold text-[#171614] md:hidden dark:text-white", FOCO)}><ArrowLeft className="h-4 w-4" />Todas as respostas</button>
+                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2.5">
+                            <div><Rotulo htmlFor="rr-atalho">Atalho</Rotulo><input id="rr-atalho" value={form.atalho} onChange={(e) => setForm({ ...form, atalho: e.target.value })} maxLength={31} autoCapitalize="none" className={cn(CAMPO, "h-11 bg-[#F6F1E7] dark:bg-[#0f1829]")} /></div>
+                            <div><Rotulo htmlFor="rr-titulo">Título</Rotulo><input id="rr-titulo" autoFocus value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })} maxLength={60} className={cn(CAMPO, "h-11 bg-[#F6F1E7] dark:bg-[#0f1829]")} /></div>
                         </div>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-}
-
-function Formulario({ form, setForm, busy, onSalvar, onCancelar, campo }: {
-    form: Form; setForm: (f: Form) => void; busy: boolean;
-    onSalvar: () => void; onCancelar: () => void; campo: string;
-}) {
-    return (
-        <div className="rounded-xl border-2 border-brand-500/40 bg-[#EEF2FF]/40 dark:bg-[#1e2536]/40 p-3 space-y-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
-                <input
-                    autoFocus
-                    value={form.atalho}
-                    onChange={e => setForm({ ...form, atalho: e.target.value })}
-                    placeholder="/atalho"
-                    maxLength={31}
-                    aria-label="Atalho"
-                    className={cn(campo, "font-mono")}
-                />
-                <input
-                    value={form.titulo}
-                    onChange={e => setForm({ ...form, titulo: e.target.value })}
-                    placeholder="Título"
-                    maxLength={60}
-                    aria-label="Título"
-                    className={campo}
-                />
+                        <div>
+                            <Rotulo htmlFor="rr-texto">Texto</Rotulo>
+                            <textarea id="rr-texto" ref={texto} rows={4} value={form.conteudo} onChange={(e) => setForm({ ...form, conteudo: e.target.value })} maxLength={4000} className={cn(CAMPO, "resize-y bg-[#F6F1E7] py-2.5 leading-[21px] dark:bg-[#0f1829]")} />
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                {VARIAVEIS.map((v) => (
+                                    <button key={v.valor} type="button" onClick={() => inserir(v.valor)} className={cn("flex h-9 items-center gap-1 rounded-full bg-[#FFE7DB] px-3 text-[12.5px] font-bold text-[#8A2E08] hover:bg-[#FFD9C6] dark:bg-[#5a3322] dark:text-[#FFD2BC]", FOCO)}><Plus className="h-3.5 w-3.5" />{v.rotulo}</button>
+                                ))}
+                            </div>
+                        </div>
+                        {form.conteudo.trim() && (
+                            <div>
+                                <p className="mb-1.5 text-[12.5px] font-semibold text-[#676057] dark:text-[#94a3b8]">Como o cliente vê</p>
+                                <p className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[18px] rounded-br-[5px] bg-[#FFE7DB] px-3.5 py-2.5 text-[13.5px] leading-5 text-[#171614] [overflow-wrap:anywhere] dark:bg-[#5a3322] dark:text-white">{aplicarPlaceholders(form.conteudo, { nome: exemplo.nome || "Marina", atendente: exemplo.atendente || "Ana" })}</p>
+                            </div>
+                        )}
+                        {erro && <p role="alert" className="text-[13px] font-semibold text-[#B3261E] dark:text-[#FF9A8F]">{erro}</p>}
+                        <div className="flex items-center justify-between gap-3">
+                            <label className="flex h-11 cursor-pointer items-center gap-2.5 text-[13.5px] font-semibold text-[#171614] dark:text-white">
+                                <Switch checked={form.ativo} onCheckedChange={(ativo) => setForm({ ...form, ativo })} className="data-[state=checked]:bg-[#171614] data-[state=unchecked]:bg-[#C9BFAD] dark:data-[state=checked]:bg-[#6D8BD9]" />
+                                Aparece no menu
+                            </label>
+                            <button type="submit" disabled={ocupado || !form.titulo.trim() || !form.conteudo.trim() || form.atalho.trim().length < 2} className={BOTAO_PRINCIPAL}>{ocupado && <Loader2 className="h-4 w-4 animate-spin" />}Salvar</button>
+                        </div>
+                    </form>
+                ) : (
+                    <p className="hidden items-center justify-center rounded-[22px] border border-dashed border-[#D8CDB9] p-8 text-center text-[13px] text-[#676057] md:flex dark:border-[#3d4a60] dark:text-[#94a3b8]">Escolha uma resposta para editar.</p>
+                )}
             </div>
-            <textarea
-                value={form.conteudo}
-                onChange={e => setForm({ ...form, conteudo: e.target.value })}
-                placeholder="Texto da resposta — use {nome} e {atendente}"
-                rows={4}
-                maxLength={4000}
-                aria-label="Conteúdo"
-                className={cn(campo, "resize-y min-h-20")}
-            />
-            <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-xs text-[#37352F] dark:text-[#cbd5e1]">
-                    <input type="checkbox" checked={form.ativo} onChange={e => setForm({ ...form, ativo: e.target.checked })} className="accent-brand-500" />
-                    Ativa (aparece no menu da /)
-                </label>
-                <div className="flex gap-1.5">
-                    <button type="button" onClick={onCancelar} className="px-3 py-1.5 rounded-lg text-xs border border-[#A5B4FC] dark:border-[#4a5568] text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536]">Cancelar</button>
-                    <button type="button" onClick={onSalvar} disabled={busy || !form.titulo.trim() || !form.conteudo.trim()} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-500 text-white hover:bg-brand-600 disabled:opacity-40">
-                        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Salvar"}
-                    </button>
-                </div>
-            </div>
-        </div>
+        </Janela>
     );
 }

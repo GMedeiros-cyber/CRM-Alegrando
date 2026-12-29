@@ -605,10 +605,11 @@ main > div {
    layer vencem as utilities do Tailwind (placeholder:text-*)
    inline, que de outra forma deixariam o placeholder na cor
    da marca (roxo) no dark. O modo claro não é afetado.
+   #94a3b8 e não #64748b: sobre #1e2536 o antigo dava 3,2:1 e quase sumia.
    ===================================================== */
 [data-theme="dark"] input::placeholder,
 [data-theme="dark"] textarea::placeholder {
-  color: #64748b;
+  color: #94a3b8;
 }
 
 /* =====================================================

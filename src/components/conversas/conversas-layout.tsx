@@ -15,7 +15,7 @@ import { LeadListItem, isGroupTelefone } from "./lead-list-item";
 import { ListaCabecalho } from "./lista-cabecalho";
 import type { FiltroIa, FiltroTipo } from "./filtros-lista";
 import { LeadListSkeleton } from "./lead-list-skeleton";
-import { AttachmentPreview, mimeDe, type ChatAttachment } from "./attachment-preview";
+import { AttachmentPreview, mimeDe, nomeDe, type ChatAttachment } from "./attachment-preview";
 import { ImageEditor, type EditState } from "./image-editor";
 import { AudioPlayer } from "./audio-player";
 import { ClienteDetailPanel, INITIAL_FORM } from "./cliente-detail-panel";
@@ -37,7 +37,8 @@ import {
     toggleFavorito,
 } from "@/lib/actions/leads";
 import type { PasseioHistorico } from "@/lib/actions/leads";
-import { sendMessage, sendFileMessage, sendAudioMessage, createSignedUploadUrl, sendUploadedFileMessage, editMessage } from "@/lib/actions/messages";
+import { createSignedUploadUrl, editMessage } from "@/lib/actions/messages";
+import { enviarArquivo, enviarAudio, enviarResposta, enviarSubido, enviarTexto, subirArquivo } from "@/lib/envio-chat";
 import {
     getKanbanColumns,
     getLeadTasks,
@@ -106,6 +107,8 @@ function isRecentlyCreated(createdAt: Date | null): boolean {
     if (!createdAt) return false;
     return Date.now() - new Date(createdAt).getTime() < 60_000;
 }
+
+const temArquivo = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
 /** Sem nome vai para o fim nos dois sentidos: um número solto não abre a lista. */
 function porNome(a: ClienteListItem, b: ClienteListItem, invertido = false): number {
@@ -376,7 +379,9 @@ export function ConversasLayout() {
     }
 
     // Mobile responsiveness
-    const [mobileView, setMobileView] = useState<"list" | "chat">("list");
+    // Link de outra tela já traz a conversa: no celular caía na lista, e a pessoa
+    // tinha de procurar de novo quem acabou de tocar.
+    const [mobileView, setMobileView] = useState<"list" | "chat">(initialTelefone ? "chat" : "list");
     const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
 
     // Painel de detalhes recolhível (desktop) — libera espaço para o chat
@@ -470,8 +475,9 @@ export function ConversasLayout() {
 
     // Audio attachment (preview before send)
     const [audioAttachment, setAudioAttachment] = useState<{ file: File; previewUrl: string } | null>(null);
-    const [isSendingFile, setIsSendingFile] = useState(false);
     const gravandoRef = useRef(false);
+    const [soltando, setSoltando] = useState(false);
+    const arrastos = useRef(0);
 
     /**
      * Rascunho por conversa: texto, anexos, áudio e citação ficam com o lead em
@@ -522,7 +528,7 @@ export function ConversasLayout() {
 
     // Espelhos para os callbacks do Realtime, que não podem recriar o canal.
     const clientesRef = useRef<ClienteListItem[]>([]);
-    const mobileViewRef = useRef<"list" | "chat">("list");
+    const mobileViewRef = useRef<"list" | "chat">(mobileView);
     useEffect(() => { clientesRef.current = clientesList; }, [clientesList]);
     useEffect(() => { mobileViewRef.current = mobileView; }, [mobileView]);
 
@@ -770,6 +776,11 @@ export function ConversasLayout() {
         timerAtualizar.current = setTimeout(() => atualizarFnRef.current(), 700);
     }, []);
     useEffect(() => () => { if (timerAtualizar.current) clearTimeout(timerAtualizar.current); }, []);
+    // Ao passar para a próxima, a que já foi lida ou respondida sai destas abas.
+    // Sem isto ela ficava na lista até chegar alguma mensagem.
+    useEffect(() => {
+        if (aba === "aguardando" || aba === "nao_lidas") agendarAtualizacao();
+    }, [selectedTelefone, aba, agendarAtualizacao]);
 
     /** Zera o contador na hora e grava. Se a gravação falhar, o número volta do servidor. */
     const marcarLida = useCallback((telefone: string, canal: string) => {
@@ -1358,7 +1369,7 @@ export function ConversasLayout() {
     function markSendFailed(optimisticId: string | null, retry: () => void) {
         // O balão mora na conversa de onde saiu. Se a pessoa já está em outra,
         // ninguém veria a falha: avisa por cima, com o nome.
-        if (String(cliente?.telefone) !== String(selectedTelefoneRef.current)) {
+        if (!emConversa(cliente?.telefone ?? "")) {
             setToast({ type: "error", text: `Não foi enviada para ${cliente?.nome || cliente?.telefone}. Abra a conversa e envie de novo.` });
             return;
         }
@@ -1374,16 +1385,18 @@ export function ConversasLayout() {
         retry?.();
     }
 
+    const emConversa = (telefone: string) => String(telefone) === String(selectedTelefoneRef.current);
+
     /** Balão só na conversa de origem: um envio em fila não aparece na de outro cliente. */
     function balaoOtimista(telefone: string, ...args: Parameters<NonNullable<typeof addOptimisticRef.current>>): string | null {
-        if (String(telefone) !== String(selectedTelefoneRef.current)) return null;
+        if (!emConversa(telefone)) return null;
         return addOptimisticRef.current?.(...args) ?? null;
     }
 
     /** O Realtime costuma confirmar em menos de 1s; se não veio, pergunta ao servidor. */
     function confirmarEnvio(telefone: string) {
         setTimeout(() => {
-            if (String(telefone) === String(selectedTelefoneRef.current)) void sincronizarChatRef.current?.();
+            if (emConversa(telefone)) void sincronizarChatRef.current?.();
         }, 2500);
     }
 
@@ -1402,8 +1415,7 @@ export function ConversasLayout() {
             try {
                 let res: { success: boolean; error?: string; aviso?: string };
                 if (currentReply) {
-                    const { replyToMessage } = await import("@/lib/actions/messages");
-                    res = await replyToMessage({
+                    res = await enviarResposta({
                         telefone: cliente.telefone,
                         text,
                         senderName,
@@ -1415,7 +1427,7 @@ export function ConversasLayout() {
                         canal: cliente.canal,
                     });
                 } else {
-                    res = await sendMessage({
+                    res = await enviarTexto({
                         telefone: cliente.telefone,
                         mensagem: text,
                         sender_name: senderName,
@@ -1668,19 +1680,24 @@ export function ConversasLayout() {
         // limite nosso — os 10/16MB antigos eram invenção do CRM. Mesma regra
         // para clipe, Ctrl+V e Drive (attachDriveFile, destino chat).
         const WHATSAPP_MAX = 100 * 1024 * 1024;
-        for (const file of files) {
-            if (file.size > WHATSAPP_MAX) {
-                const mb = (file.size / 1024 / 1024).toFixed(0);
-                const isVideo = file.type.startsWith("video/");
-                setToast({
-                    type: "error",
-                    text: `"${file.name}" tem ${mb}MB. O WhatsApp aceita até 100MB` +
-                        (isVideo ? " — vídeo 4K do celular costuma passar disso; grave em 1080p ou corte o trecho." : "."),
-                });
-                return;
-            }
+        if (editandoMsg) {
+            setToast({ type: "error", text: "Termine a edição da mensagem antes de anexar." });
+            return;
         }
-        const newAttachments: ChatAttachment[] = files.map(file => ({
+        // Um arquivo recusado não derruba os outros da mesma seleção.
+        const aceitos = files.filter((f) => f.size > 0 && f.size <= WHATSAPP_MAX);
+        const recusado = files.find((f) => !aceitos.includes(f));
+        if (recusado) {
+            setToast({
+                type: "error",
+                text: recusado.size === 0
+                    ? `"${recusado.name}" está vazio ou é uma pasta.`
+                    : `"${recusado.name}" tem ${(recusado.size / 1024 / 1024).toFixed(0)}MB. O WhatsApp aceita até 100MB` +
+                        (recusado.type.startsWith("video/") ? ". Vídeo 4K costuma passar disso: grave em 1080p ou corte o trecho." : "."),
+            });
+        }
+        if (aceitos.length === 0) return;
+        const newAttachments: ChatAttachment[] = aceitos.map(file => ({
             kind: "local" as const,
             file,
             preview: file.type.startsWith("image/") || file.type.startsWith("video/")
@@ -1747,7 +1764,7 @@ export function ConversasLayout() {
                 formData.append("telefone", telefone);
                 formData.append("sender_name", senderName);
                 formData.append("canal", canal);
-                const res = await sendAudioMessage(formData);
+                const res = await enviarAudio(telefone, formData);
                 if (!res.success) {
                     markSendFailed(optimisticId, () => sendAudioCore(file, previewUrl, senderName, telefone, canal));
                     return;
@@ -1773,138 +1790,70 @@ export function ConversasLayout() {
     }
 
     // ========= Send attachments handler =========
-    // Até este tamanho o arquivo sobe pela server action (server → R2, com dedup);
-    // acima, sobe direto browser→R2 via presigned PUT (next.config libera 10MB de
-    // body na server action). O path >10MB exige CORS de PUT no bucket R2.
-    const DIRECT_UPLOAD_THRESHOLD = 10 * 1024 * 1024;
+    // Até este tamanho o arquivo passa pelo servidor (que faz o dedup); acima,
+    // sobe direto do navegador para o R2, que exige CORS de PUT no bucket.
+    // 4MB e não 10: a Vercel recusa corpo acima de 4,5MB antes do nosso código,
+    // e foto ou PDF entre 4,5 e 10MB falhava sempre em produção.
+    const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024;
 
-    async function sendAttachment(att: ChatAttachment) {
-        if (!cliente?.telefone) return;
-        const senderName = "Alegrando";
+    type AnexoEmEnvio = { att: ChatAttachment; tipo: "image" | "video" | "document"; balao: string | null; urlLocal: string | null };
+
+    /** Balão na hora, com o arquivo local (ou o do Drive, que já está no R2). */
+    function prepararAnexo(att: ChatAttachment): AnexoEmEnvio {
         const mime = mimeDe(att);
-        const isVideo = mime.startsWith("video/");
-        const isImage = mime.startsWith("image/");
-        const mediaType: "image" | "video" | "document" = isImage ? "image" : isVideo ? "video" : "document";
-        const caption = att.caption.trim();
+        const tipo = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "document";
+        const urlLocal = att.kind === "local" ? (att.preview ?? URL.createObjectURL(att.file)) : null;
+        const url = att.kind === "remote" ? att.url : urlLocal!;
+        const legenda = att.caption.trim() || (tipo === "document" ? nomeDe(att) : "");
+        const conteudo = legenda ? `${url}|||${legenda}` : url;
+        return { att, tipo, urlLocal, balao: cliente ? balaoOtimista(cliente.telefone, conteudo, "Alegrando", tipo) : null };
+    }
 
-        // Item do Drive: já está no R2, no prefixo chat-<canal>/<telefone>/ que a
-        // guarda de sendUploadedFileMessage exige. Não há upload a refazer —
-        // baixar e re-subir seria queimar banda duas vezes pelo mesmo arquivo.
-        if (att.kind === "remote") {
-            const optimisticContent = mediaType === "document"
-                ? `${att.url}|||${att.name}`
-                : (caption ? `${att.url}|||${caption}` : att.url);
-            const optId = balaoOtimista(cliente.telefone, optimisticContent, senderName, mediaType);
-            try {
-                const res = await sendUploadedFileMessage({
-                    path: att.path,
-                    telefone: cliente.telefone,
-                    canal: cliente.canal ?? "alegrando",
-                    caption: att.caption,
-                    mediaType,
-                    fileName: att.name,
-                    mimeType: att.mime,
-                    senderName,
-                });
-                if (res.success) {
-                    if (optId && res.content) {
-                        updateOptimisticRef.current?.(optId, { content: res.content, _optimistic: false });
-                    } else if (optId) {
-                        removeOptimisticRef.current?.(optId);
-                    }
-                } else {
-                    console.error("[conversas] anexo do Drive:", res.error);
-                    markSendFailed(optId, () => { void sendAttachment(att); });
-                }
-            } catch (err) {
-                console.error("[conversas] anexo do Drive:", err);
-                markSendFailed(optId, () => { void sendAttachment(att); });
-            }
-            return;
-        }
-
-        // Bolha OTIMISTA pra TODO tipo (imagem/vídeo/documento): aparece na hora
-        // usando o arquivo local — mata o delay percebido (upload R2 + envio +
-        // insert). Imagem/vídeo reusam o object URL do preview; documento cria um
-        // agora pra renderizar o card (nome/ícone/preview de PDF). É reconciliada
-        // in-place com a URL real do R2 quando a action retorna (padrão do áudio):
-        // o content passa a bater com o eco do Realtime, que então substitui esta
-        // bolha sem flicker nem duplicata.
-        const localUrl = att.preview ?? URL.createObjectURL(att.file);
-        const optimisticContent = mediaType === "document"
-            ? `${localUrl}|||${att.file.name}` // nome real no card enquanto envia
-            : (caption ? `${localUrl}|||${caption}` : localUrl);
-        const optimisticId = balaoOtimista(cliente.telefone, optimisticContent, senderName, mediaType);
-
-        // Falha = o próprio balão fica marcado com retry (clique reenvia) — sem banner.
-        const markFailed = (errText: string) => {
-            console.error("[conversas] anexo:", errText);
-            markSendFailed(optimisticId, () => { void sendAttachment(att); });
+    /**
+     * Envia um anexo já desenhado na conversa.
+     *
+     * Falha marca o próprio balão, com "Tentar de novo". Sucesso troca o endereço
+     * local pelo do R2: o conteúdo passa a bater com o eco do Realtime, que
+     * assume o balão sem piscar nem duplicar.
+     */
+    async function enviarAnexo({ att, tipo, balao, urlLocal }: AnexoEmEnvio) {
+        if (!cliente?.telefone) return;
+        const telefone = cliente.telefone;
+        const canal = cliente.canal ?? "alegrando";
+        const falhou = (motivo: unknown) => {
+            console.error("[conversas] anexo:", motivo instanceof Error ? motivo.message : motivo);
+            markSendFailed(balao, () => { void enviarAnexo(prepararAnexo(att)); });
         };
+        const comum = { telefone, canal, caption: att.caption, mediaType: tipo, senderName: "Alegrando" };
 
         try {
             let res: { success: boolean; error?: string; content?: string };
-
-            if (att.file.size > DIRECT_UPLOAD_THRESHOLD) {
-                const signed = await createSignedUploadUrl(att.file.name, cliente.telefone, cliente.canal ?? "alegrando", att.file.type);
-                if (!signed.success || !signed.path || !signed.signedUrl) {
-                    markFailed(signed.error || "Falha ao preparar upload.");
-                    return;
-                }
-                // PUT direto no R2 via presigned URL. O Content-Type precisa bater
-                // com o que foi assinado no server (senão o R2 recusa a assinatura).
-                try {
-                    const putRes = await fetch(signed.signedUrl, {
-                        method: "PUT",
-                        body: att.file,
-                        headers: { "Content-Type": att.file.type || "application/octet-stream" },
-                    });
-                    if (!putRes.ok) {
-                        markFailed(`Falha no upload: ${putRes.status}`);
-                        return;
-                    }
-                } catch (err) {
-                    markFailed(`Falha no upload: ${String(err)}`);
-                    return;
-                }
-                res = await sendUploadedFileMessage({
-                    path: signed.path,
-                    telefone: cliente.telefone,
-                    canal: cliente.canal ?? "alegrando",
-                    caption: att.caption,
-                    mediaType,
-                    fileName: att.file.name,
-                    mimeType: att.file.type,
-                    senderName,
+            if (att.kind === "remote") {
+                // Já está no R2, no prefixo que a guarda do servidor exige.
+                res = await enviarSubido({ ...comum, path: att.path, fileName: att.name, mimeType: att.mime });
+            } else if (att.file.size > DIRECT_UPLOAD_THRESHOLD) {
+                const assinada = await createSignedUploadUrl(att.file.name, telefone, canal, att.file.type);
+                if (!assinada.success || !assinada.path || !assinada.signedUrl) return falhou(assinada.error);
+                await subirArquivo(assinada.signedUrl, att.file, (f) => {
+                    if (balao && emConversa(telefone)) updateOptimisticRef.current?.(balao, { _progresso: f });
                 });
+                if (balao) updateOptimisticRef.current?.(balao, { _progresso: undefined });
+                res = await enviarSubido({ ...comum, path: assinada.path, fileName: att.file.name, mimeType: att.file.type });
             } else {
-                const formData = new FormData();
-                formData.append("file", att.file);
-                formData.append("telefone", cliente.telefone);
-                formData.append("sender_name", senderName);
-                formData.append("caption", att.caption);
-                formData.append("canal", cliente.canal ?? "alegrando");
-                res = await sendFileMessage(formData);
+                const form = new FormData();
+                form.append("file", att.file);
+                form.append("telefone", telefone);
+                form.append("sender_name", "Alegrando");
+                form.append("caption", att.caption);
+                form.append("canal", canal);
+                res = await enviarArquivo(telefone, form);
             }
-
-            if (res.success) {
-                // Reconcilia in-place: troca o preview local pela URL/content REAL
-                // do R2. O content bate com o eco do Realtime → a bolha definitiva
-                // substitui esta sem flicker; se o Realtime atrasar/estiver off, a
-                // bolha já mostra a mídia real (não some).
-                if (optimisticId && res.content) {
-                    updateOptimisticRef.current?.(optimisticId, { content: res.content, _optimistic: false });
-                } else if (optimisticId) {
-                    // Defensivo (action não devolveu content): remove e deixa o Realtime trazer.
-                    removeOptimisticRef.current?.(optimisticId);
-                }
-                // Reconciliado: o object URL local não é mais referenciado → revoga.
-                URL.revokeObjectURL(localUrl);
-            } else {
-                markFailed(res.error || "Erro ao enviar arquivo.");
-            }
+            if (!res.success) return falhou(res.error);
+            if (balao && res.content) updateOptimisticRef.current?.(balao, { content: res.content, _optimistic: false });
+            confirmarEnvio(telefone);
+            if (urlLocal) URL.revokeObjectURL(urlLocal);
         } catch (err) {
-            markFailed(`Erro ao enviar arquivo: ${err}`);
+            falhou(err);
         }
     }
 
@@ -1951,30 +1900,33 @@ export function ConversasLayout() {
 
     function handleSendAttachments() {
         if (!cliente?.telefone || attachments.length === 0) return;
-        if (isSendingFile) return; // guard contra duplo-clique
-        const toSend = attachments;
-        setIsSendingFile(true);
-        setAttachments([]); // limpa preview imediatamente para impedir reenvio
-
-        (async () => {
-            try {
-                for (const att of toSend) {
-                    await sendAttachment(att);
-                }
-            } finally {
-                setIsSendingFile(false);
-            }
-        })();
+        // Todos os balões aparecem já; o envio vai um a um, na ordem da bandeja.
+        const itens = attachments.map(prepararAnexo);
+        setAttachments([]);
+        void (async () => { for (const item of itens) await enviarAnexo(item); })();
     }
-
 
     // =============================================
     // RENDER
     // =============================================
+    const conversaPronta = !!cliente && String(cliente.telefone) === String(selectedTelefone);
+    // Arrastar arquivo do computador para a conversa. O contador é necessário:
+    // passar por cima de cada balão dispara um "saiu" do anterior.
+    const soltar = conversaPronta && !cliente.iaAtiva ? {
+        onDragEnter: (e: React.DragEvent) => { if (temArquivo(e)) { e.preventDefault(); arrastos.current += 1; setSoltando(true); } },
+        onDragOver: (e: React.DragEvent) => { if (temArquivo(e)) e.preventDefault(); },
+        onDragLeave: (e: React.DragEvent) => { if (temArquivo(e) && --arrastos.current <= 0) { arrastos.current = 0; setSoltando(false); } },
+        onDrop: (e: React.DragEvent) => {
+            if (!temArquivo(e)) return;
+            e.preventDefault();
+            arrastos.current = 0;
+            setSoltando(false);
+            adicionarArquivos(Array.from(e.dataTransfer.files));
+        },
+    } : {};
     // Ficha, conversa e envio são de UM cliente. Enquanto o novo não chega (ou se
     // a carga falhar) o anterior não pode continuar na tela: escrever ou salvar
     // ali cairia na pessoa errada.
-    const conversaPronta = !!cliente && String(cliente.telefone) === String(selectedTelefone);
     const itemDaLista = clientesList.find((c) => String(c.telefone) === String(selectedTelefone) && c.canal === selectedCanal);
     const detailPanelContent = selectedTelefone && cliente && conversaPronta ? (
         <ClienteDetailPanel
@@ -2289,9 +2241,15 @@ export function ConversasLayout() {
 
             {/* =================== CENTER: CHAT =================== */}
             <div className={cn(
-                "@container/chat relative min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#1e2536] md:my-3 md:mr-3 md:rounded-[26px]",
+                "@container/chat group/chat relative min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#1e2536] md:my-3 md:mr-3 md:rounded-[26px]",
                 mobileView === "chat" ? "flex" : "hidden md:flex"
-            )}>
+            )} {...soltar}>
+                {soltando && (
+                    <div className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center rounded-[20px] border-2 border-dashed border-[#FF6B2C] bg-[#FFE7DB]/95 text-center text-[#171614] dark:bg-[#5a3322]/95 dark:text-white">
+                        <p className="font-titulo text-[18px] font-semibold">Solte para anexar</p>
+                        <p className="mt-1 px-6 text-[13px]">Vai para a bandeja de {cliente?.nome || "este cliente"}, sem enviar ainda.</p>
+                    </div>
+                )}
                 {!selectedTelefone ? (
                     <ListaVazia titulo="Escolha uma conversa" texto="As mensagens e a ficha do cliente aparecem aqui." centro />
                 ) : loadingCliente ? (
@@ -2347,7 +2305,6 @@ export function ConversasLayout() {
                             onCancelarEdicao={cancelarEdicaoMensagem}
                             temAnexos={attachments.length > 0}
                             temAudio={!!audioAttachment}
-                            enviando={isSendingFile}
                             onEnviar={attachments.length > 0 ? handleSendAttachments : handleSendMessage}
                             onArquivos={adicionarArquivos}
                             onColar={handleChatPaste}
@@ -2465,7 +2422,8 @@ export function ConversasLayout() {
             {showNewLeadModal && (
                 <NovoLeadModal
                     onClose={() => { setShowNewLeadModal(false); }}
-                    onCreated={(tel, canal) => { loadList(); handleSelectCliente(tel, canal); }}
+                    onCreated={(tel, canal) => { clientesListCache.current.clear(); loadList(); handleSelectCliente(tel, canal); }}
+                    onAbrir={handleSelectCliente}
                     onToast={setToast}
                 />
             )}
@@ -2496,6 +2454,7 @@ export function ConversasLayout() {
                 <RespostasRapidasModal
                     onClose={() => setShowRespostasModal(false)}
                     onChanged={() => { void menuRespostas.recarregar(); }}
+                    exemplo={{ nome: conversaPronta ? primeiroNome(cliente.nome) : null, atendente: usuarioClerk?.firstName }}
                     onToast={setToast}
                 />
             )}

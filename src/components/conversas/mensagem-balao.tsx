@@ -243,7 +243,7 @@ function BalaoInner({ mensagem: m, abre, fecha, grupo, atual, acoes, busca, onIm
                 <p className="mt-1 flex items-center gap-1 px-0.5 text-[11.5px] text-[#676057] dark:text-[#94a3b8]">
                     {m.pinned && !apagada && <Pin className="h-3 w-3" aria-label="Fixada" />}
                     <span title={m.editedAt ? `Editada em ${new Date(m.editedAt).toLocaleString("pt-BR")}` : undefined}>
-                        {enviando ? "Enviando" : hora}{m.editedAt && !apagada && ", editada"}
+                        {enviando ? (m._progresso !== undefined ? `Subindo, ${Math.round(m._progresso * 100)}%` : "Enviando") : hora}{m.editedAt && !apagada && ", editada"}
                     </span>
                 </p>
             )}

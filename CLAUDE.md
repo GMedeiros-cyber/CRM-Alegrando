@@ -1,0 +1,27 @@
+# CRM Alegrando
+
+CRM em produção, usado todo dia. `main` publica sozinho na Vercel: nunca faça commit, merge ou push em `main` sem o Gabriel pedir.
+
+## Terminou uma mudança? Teste tudo
+
+1. Rode `npm run testar`. Confere tipos, regras, todas as telas, o envio e o recebimento de mensagens. Usa dados fictícios em memória: não toca na produção e não envia nada a cliente.
+2. Função nova ou comportamento mudado precisa de um cenário em `testes/cenarios/`. Bug corrigido também, com um cenário que falhava antes.
+3. Se algo falhar, corrija o código. Não apague, pule nem afrouxe o cenário para passar. Se a regra mudou de propósito, diga isso ao Gabriel.
+4. Só diga que está pronto com tudo passando, e mostre o resumo final do comando.
+
+Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --ver` (com o navegador à vista). Antes de publicar: `npm run testar:completo`, que inclui todas as larguras e o `next build`.
+
+## Como os testes funcionam
+
+- `testes/rodar.mjs`: apaga todos os segredos do ambiente, sobe o CRM e roda os cenários.
+- `testes/banco-falso.mjs`: faz papel de Supabase, WhatsApp (Z-API), n8n e R2. Tabela ou função nova do banco precisa ser imitada aqui.
+- `testes/dados.mjs`: os leads e mensagens de cada cenário.
+- `testes/banco-de-teste.mjs`: confere, só lendo, as funções reais no Supabase de teste.
+- Fotos de cada tela: `testes/resultado/telas`. Fotos de falha: `testes/resultado/falhas`.
+
+## Regras do projeto
+
+- `SUPABASE_SERVICE_ROLE_KEY` só no servidor. Segredo nunca no código, no log ou no chat.
+- Migration antes do deploy, sempre aditiva, e o código tolera o banco sem ela.
+- Nada de falha silenciosa: o que não deu certo aparece na tela.
+- Toda tela funciona em 320, 375, 768, 1024 e 1440 px, no claro e no escuro.

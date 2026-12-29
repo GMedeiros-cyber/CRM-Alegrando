@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useUser } from "@clerk/nextjs";
 import { supabase } from "@/lib/supabase/client";
 
@@ -10,6 +10,9 @@ export function useTheme() {
     const { user, isLoaded } = useUser();
     const [theme, setTheme] = useState<Theme>("light");
     const [isMounted, setIsMounted] = useState(false);
+
+    // Clique logo ao abrir: a leitura do banco chegava depois e desfazia a troca.
+    const escolheu = useRef(false);
 
     const applyTheme = useCallback((t: Theme) => {
         if (t === "dark") {
@@ -32,6 +35,7 @@ export function useTheme() {
                     .select("theme")
                     .eq("clerk_id", user.id)
                     .maybeSingle();
+                if (escolheu.current) return;
 
                 if (data?.theme) {
                     const t = data.theme as Theme;
@@ -52,7 +56,9 @@ export function useTheme() {
     }, [isLoaded, user, applyTheme]);
 
     const toggleTheme = useCallback(async () => {
-        const next: Theme = theme === "light" ? "dark" : "light";
+        escolheu.current = true;
+        // Pelo que está na tela: antes de o banco responder, `theme` ainda é "light".
+        const next: Theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
 
         setTheme(next);
         applyTheme(next);
@@ -64,7 +70,7 @@ export function useTheme() {
                 .update({ theme: next, updated_at: new Date().toISOString() })
                 .eq("clerk_id", user.id);
         }
-    }, [theme, user, applyTheme]);
+    }, [user, applyTheme]);
 
     return { theme, toggleTheme, isMounted };
 }

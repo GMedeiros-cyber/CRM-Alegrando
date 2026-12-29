@@ -1,0 +1,28 @@
+# Roda `npm run testar:completo` a cada envio. Sem segredos: tudo é de mentira (ver testes/).
+name: Testes
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run testar:completo
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: falhas
+          path: testes/resultado
+          retention-days: 7

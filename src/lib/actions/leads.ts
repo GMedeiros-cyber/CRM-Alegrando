@@ -227,6 +227,8 @@ export type LeadMessage = {
     /** ISO da última edição (metadata.editedAt) — mostra o selo "editada". */
     editedAt?: string | null;
     _optimistic?: boolean;
+    /** Upload em andamento, de 0 a 1. */
+    _progresso?: number;
     /** Envio falhou — balão fica marcado com ⚠️ e clique reenvia. */
     _failed?: boolean;
 };
@@ -1176,7 +1178,7 @@ export async function createCliente(data: {
     canal?: string;
     responsavel?: string | null;
     aniversariante?: string | null;
-}): Promise<{ success: boolean }> {
+}): Promise<{ success: true; telefone: string } | { success: false; error: string; existente?: string }> {
     await requireAuth();
 
     const parsed = createClienteSchema.parse({
@@ -1201,10 +1203,15 @@ export async function createCliente(data: {
         .select("telefone")
         .or(`telefone.eq.${telefoneCompleto},telefone.eq.${telefoneCurto}`)
         .eq("canal", canalLead)
+        // Com as duas formas gravadas, `maybeSingle` sozinho dá erro e o lead
+        // seria criado pela terceira vez.
+        .limit(1)
         .maybeSingle();
 
+    // Devolve em vez de lançar: em produção o Next troca o texto do erro por um
+    // genérico, e a equipe nunca lia que o contato já existia.
     if (existing) {
-        throw new Error(`Lead já existe com este telefone no canal ${canalLead}`);
+        return { success: false, error: "Já existe uma conversa com este telefone.", existente: String(existing.telefone) };
     }
 
     const { data: primeiraColuna } = await supabase
@@ -1227,8 +1234,11 @@ export async function createCliente(data: {
         ...(parsed.responsavel ? { responsavel: parsed.responsavel } : {}),
     });
 
-    if (error) throw new Error(error.message);
-    return { success: true };
+    if (error) {
+        console.error("[createCliente]", error.message);
+        return { success: false, error: "O banco não gravou o contato. Tente de novo." };
+    }
+    return { success: true, telefone: telefoneCompleto };
 }
 
 export async function deleteCliente(

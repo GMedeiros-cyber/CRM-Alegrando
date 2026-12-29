@@ -78,16 +78,16 @@ const AttachmentPreviewInner = function AttachmentPreview({
                             <X className="w-4 h-4" />
                         </button>
 
-                        {/* Lápis: visível por padrão no mobile, onde hover não existe.
-                            Esconder com opacity-0 puro deixaria um alvo invisível e clicável. */}
+                        {/* Lápis escondido só onde existe hover. Pela largura (`md:`) ele
+                            sumia no tablet, que é largo e não tem mouse. */}
                         {ehImagem(att) && (
                             <button
                                 onClick={() => onEdit(att.id)}
                                 title="Editar imagem"
                                 aria-label={`Editar ${nomeDe(att)}`}
-                                className="absolute top-1.5 left-1.5 z-10 w-8 h-8 rounded-lg bg-[#191918]/50 text-white flex items-center justify-center
-                                           opacity-100 md:opacity-0 md:group-hover/att:opacity-100 md:focus-visible:opacity-100
-                                           hover:bg-[#191918]/80 transition-opacity">
+                                className="absolute top-1.5 left-1.5 z-10 w-8 h-8 rounded-lg bg-[#171614]/60 text-white flex items-center justify-center
+                                           outline-none focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/att:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100
+                                           hover:bg-[#171614] transition-opacity">
                                 <Pencil className="w-4 h-4" />
                             </button>
                         )}

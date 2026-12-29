@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/.next-teste/
 /out/
 
 # production
@@ -59,6 +60,7 @@ history.json
 e2e/__screenshots__/
 test-results/
 playwright-report/
+testes/resultado/
 
 # Arquivos reais da Alegrando (modelo de contrato etc.) — o repo e publico
 .local/

@@ -35,8 +35,9 @@ export async function listRespostasRapidas(incluirInativas = false): Promise<Res
     if (!incluirInativas) q = q.eq("ativo", true);
     const { data, error } = await q;
     if (error) {
+        // Lança: devolver vazio fazia a tela dizer que não há respostas.
         console.error("[listRespostasRapidas]", error.message);
-        return [];
+        throw new Error("falha ao listar respostas");
     }
     return (data ?? []) as RespostaRapida[];
 }

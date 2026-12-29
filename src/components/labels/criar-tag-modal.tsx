@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2, Pencil, Tag, X } from "lucide-react";
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createLabel, updateLabel } from "@/lib/actions/labels";
 import { COR_TAG_PADRAO, type Label } from "@/lib/types/labels";
 import { ColorPicker } from "./color-picker";
-import { LabelBadge } from "./label-badge";
+import { BOTAO_NEUTRO, BOTAO_PRINCIPAL, CAMPO, FOCO, Janela, Rotulo } from "@/components/ui/janela";
+
+/** Sem isto, a internet caindo deixava a janela presa em "ocupada". */
+const SEM_REDE = { ok: false as const, error: "Não deu para salvar. Confira a internet e tente de novo." };
 
 /**
  * "Criar tag" do cabeçalho de Conversas: cria E edita (nome e cor) as tags
@@ -27,12 +30,6 @@ export function CriarTagModal({ availableLabels, onClose, onCreated, onUpdated, 
     const [color, setColor] = useState(COR_TAG_PADRAO);
     const [busy, setBusy] = useState(false);
 
-    useEffect(() => {
-        function onEsc(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
-        document.addEventListener("keydown", onEsc);
-        return () => document.removeEventListener("keydown", onEsc);
-    }, [onClose]);
-
     function abrirEdicao(l: Label) {
         setEditandoId(l.id);
         setName(l.name);
@@ -51,97 +48,63 @@ export function CriarTagModal({ availableLabels, onClose, onCreated, onUpdated, 
         if (editandoId) {
             const anterior = availableLabels.find((l) => l.id === editandoId);
             onUpdated(editandoId, { name: nome, color });
-            const res = await updateLabel({ id: editandoId, name: nome, color });
+            const res = await updateLabel({ id: editandoId, name: nome, color }).catch(() => SEM_REDE);
             setBusy(false);
             if (!res.ok) {
                 if (anterior) onUpdated(editandoId, { name: anterior.name, color: anterior.color });
                 onToast({ type: "error", text: res.error });
                 return;
             }
-            onToast({ type: "success", text: "Tag atualizada!" });
+            onToast({ type: "success", text: "Tag salva" });
             voltarParaCriar();
             return;
         }
-        const res = await createLabel({ name: nome, color });
+        const res = await createLabel({ name: nome, color }).catch(() => SEM_REDE);
         setBusy(false);
         if (!res.ok) { onToast({ type: "error", text: res.error }); return; }
         onCreated(res.label);
-        onToast({ type: "success", text: "Tag criada!" });
+        onToast({ type: "success", text: "Tag criada" });
         voltarParaCriar();
     }
 
     const editando = editandoId ? availableLabels.find((l) => l.id === editandoId) : null;
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#191918]/30 dark:bg-black/60 backdrop-blur-sm animate-in fade-in p-4">
-            <div role="dialog" aria-label="Tags" className="bg-[#F7F7F5] dark:bg-[#0f1829] border-2 border-[#C7D2FE] dark:border-[#3d4a60] rounded-2xl shadow-2xl w-[420px] max-w-full max-h-[85vh] flex flex-col animate-in zoom-in-95">
-                <div className="flex items-center justify-between px-6 pt-6 pb-4">
-                    <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-brand-500/20 flex items-center justify-center">
-                            <Tag className="w-4 h-4 text-brand-400" />
-                        </div>
-                        <h3 className="font-display text-base font-bold text-[#191918] dark:text-white">
-                            {editando ? `Editar tag` : "Criar tag"}
-                        </h3>
-                    </div>
-                    <button onClick={onClose} aria-label="Fechar" className="p-1.5 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors">
-                        <X className="w-4 h-4" />
+        <Janela titulo={editando ? "Editar tag" : "Criar tag"} texto={editando ? "A mudança vale para todos os leads que usam a tag." : undefined} onFechar={onClose} travada={busy}>
+            <form onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
+                <Rotulo htmlFor="tag-nome">Nome</Rotulo>
+                <input id="tag-nome" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Ex.: Particular" className={cn(CAMPO, "mb-4 h-11")} />
+                <ColorPicker value={color} onChange={setColor} nomePrevia={name} />
+                <div className="mt-4 flex gap-2">
+                    {editando && <button type="button" onClick={voltarParaCriar} className={cn(BOTAO_NEUTRO, "flex-1")}>Cancelar edição</button>}
+                    <button type="submit" disabled={busy || !name.trim()} className={cn(BOTAO_PRINCIPAL, "flex-1")}>
+                        {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {editando ? "Salvar" : "Criar tag"}
                     </button>
                 </div>
+            </form>
 
-                <div className="px-6 overflow-y-auto">
-                    <input
-                        autoFocus
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") void salvar(); }}
-                        placeholder="Nome da tag"
-                        maxLength={40}
-                        aria-label="Nome da tag"
-                        className="w-full mb-3 px-3 py-2 rounded-lg text-sm bg-[#EEF2FF] dark:bg-[#1e2536] border border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:placeholder:text-[#94a3b8] focus:border-brand-500 focus:ring-[3px] focus:ring-brand-500/20 outline-none"
-                    />
-                    <ColorPicker value={color} onChange={setColor} nomePrevia={name} />
-                    <div className="flex gap-2 mt-4">
-                        {editando ? (
-                            <button type="button" onClick={voltarParaCriar} className="flex-1 px-3 py-2 rounded-xl text-sm border border-[#A5B4FC] dark:border-[#4a5568] text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536]">Cancelar edição</button>
-                        ) : (
-                            <button type="button" onClick={onClose} className="flex-1 px-3 py-2 rounded-xl text-sm border border-[#A5B4FC] dark:border-[#4a5568] text-[#37352F] dark:text-[#cbd5e1] hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536]">Fechar</button>
-                        )}
-                        <button type="button" onClick={salvar} disabled={busy || !name.trim()} className="flex-1 px-3 py-2 rounded-xl text-sm font-semibold bg-brand-500 text-white hover:bg-brand-600 disabled:opacity-40">
-                            {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : editando ? "Salvar" : "Criar"}
-                        </button>
-                    </div>
-
-                    {/* Existentes: clicar abre para edição. Sem apagar aqui (ver cabeçalho). */}
-                    <div className="mt-5 mb-6">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6366F1] dark:text-[#94a3b8] mb-2">
-                            Tags existentes · {availableLabels.length}
-                        </p>
-                        {availableLabels.length === 0 && (
-                            <p className="text-xs italic text-[#6366F1] dark:text-[#94a3b8]">Nenhuma tag criada ainda.</p>
-                        )}
-                        <div className="flex flex-wrap gap-1.5">
-                            {availableLabels.map((l) => (
-                                <button
-                                    key={l.id}
-                                    type="button"
-                                    onClick={() => abrirEdicao(l)}
-                                    title={`Editar ${l.name}`}
-                                    aria-label={`Editar tag ${l.name}`}
-                                    aria-pressed={l.id === editandoId}
-                                    className={cn(
-                                        "group/tag inline-flex items-center gap-1 rounded-full p-0.5 pr-1.5 border-2 transition-colors",
-                                        l.id === editandoId ? "border-brand-500" : "border-transparent hover:border-[#C7D2FE] dark:hover:border-[#3d4a60]",
-                                    )}
-                                >
-                                    <LabelBadge name={l.name} color={l.color} />
-                                    <Pencil className="w-3 h-3 text-[#6366F1] dark:text-[#94a3b8] opacity-60 group-hover/tag:opacity-100" />
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </div>
+            {/* Clicar abre para edição. Apagar fica fora daqui (ver o cabeçalho). */}
+            <p className="mb-2 mt-6 text-[12.5px] font-semibold text-[#676057] dark:text-[#94a3b8]">
+                {availableLabels.length === 0 ? "Nenhuma tag criada ainda." : `${availableLabels.length} ${availableLabels.length === 1 ? "tag" : "tags"}, toque para editar`}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+                {availableLabels.map((l) => (
+                    <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => abrirEdicao(l)}
+                        aria-label={`Editar tag ${l.name}`}
+                        aria-pressed={l.id === editandoId}
+                        className={cn("flex h-10 max-w-full items-center gap-2 rounded-full px-3.5 text-[13px] font-semibold transition-colors", FOCO, l.id === editandoId
+                            ? "bg-[#171614] text-white dark:bg-white dark:text-[#171614]"
+                            : "bg-white text-[#171614] hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:text-white dark:hover:bg-[#2d3347]")}
+                    >
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/10" style={{ backgroundColor: l.color }} />
+                        <span className="truncate">{l.name}</span>
+                    </button>
+                ))}
             </div>
-        </div>
+        </Janela>
     );
 }

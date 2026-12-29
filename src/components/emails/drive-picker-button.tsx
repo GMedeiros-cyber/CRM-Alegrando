@@ -2,7 +2,8 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { attachDriveFile, getDrivePickerToken, type DriveDestino } from "@/lib/actions/emails";
+import { getDrivePickerToken, type DriveDestino } from "@/lib/actions/emails";
+import { baixarDoDrive } from "@/lib/envio-chat";
 import type { EmailAttachment } from "@/lib/types/email";
 import { GoogleDriveIcon } from "./google-drive-icon";
 
@@ -215,7 +216,7 @@ export function DrivePickerButton({ onAttach, onError, destino, className }: Dri
                     // Toda a validação (Docs nativo, tamanho) continua no
                     // servidor: o Picker lista tudo e não dá pra excluir tipo
                     // por lá, só incluir.
-                    const res = await attachDriveFile(doc.id, destino);
+                    const res = await baixarDoDrive(doc.id, destino);
                     if (res.ok) onAttach(res.attachment);
                     else falhas.push(res.error);
                 } catch (err) {

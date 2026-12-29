@@ -1,0 +1,323 @@
+/**
+ * Banco, arquivos, WhatsApp e n8n de mentira, num processo só, em memória.
+ *
+ * O CRM roda o código de verdade contra ele: server actions, rotas, webhook e
+ * tempo real. Nada sai da máquina, e cada teste começa com os mesmos dados.
+ *
+ * O que ele NÃO prova: o SQL das funções do Postgres e as permissões (RLS), que
+ * aqui são imitados. Isso quem confere é `banco-de-teste.mjs`.
+ */
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { dados, MINUTO } from "./dados.mjs";
+
+const { WebSocketServer } = createRequire(import.meta.url)("ws");
+
+let T; // tabelas
+let arquivos; // R2 e Storage: chave → { tipo, corpo }
+let saidas; // o que sairia para o mundo: { para, rota, corpo }
+let regras; // falhas pedidas pelo teste
+let consultas;
+let RELOGIO = 0;
+const sockets = new Set();
+
+/** WAV mudo, para o player ter o que tocar. */
+function silencio(segundos) {
+    const b = Buffer.alloc(44 + 8000 * segundos, 128);
+    b.write("RIFF", 0); b.writeUInt32LE(b.length - 8, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(b.length - 44, 40);
+    return b;
+}
+function zerar() {
+    T = dados();
+    arquivos = new Map([
+        ["teste/foto.svg", { tipo: "image/svg+xml", corpo: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#9db8c9"/><path d="M0 600 300 260l190 200 130-130 280 270z" fill="#54706b"/><circle cx="700" cy="150" r="60" fill="#f6d089"/></svg>') }],
+        ["teste/proposta.pdf", { tipo: "application/pdf", corpo: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>") }],
+        ["teste/audio.ogg", { tipo: "audio/wav", corpo: silencio(2) }],
+    ]);
+    saidas = [];
+    regras = { recusar: [], quebrar: [], surdo: false, lento: 0 };
+    consultas = [];
+}
+zerar();
+
+/** Horário sempre crescente: dois inserts no mesmo milissegundo embaralhavam a ordem. */
+const agora = () => { RELOGIO = Math.max(Date.now(), RELOGIO + 1); return new Date(RELOGIO).toISOString(); };
+
+const PADRAO = {
+    messages: () => ({ sender_name: null, media_type: "text", metadata: null, reactions: {}, pinned: false, created_by: null, canal: "alegrando" }),
+    "Clientes _WhatsApp": () => ({ nome: null, favorito: false, ia_ativa: true, foto_url: null, last_seen_at: null, canal: "alegrando", kanban_position: 0 }),
+    contratos: () => ({ status: "rascunho" }),
+    respostas_rapidas: () => ({ ordem: 0, ativo: true }),
+    email_sends: () => ({ status: "pending", sent_at: null, error_message: null }),
+};
+const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"] };
+
+// ---------------------------------------------------------------- filtros
+const ler = (l, coluna) => {
+    const [c, chave] = coluna.split("->>");
+    return chave ? (l[c]?.[chave] ?? null) : (l[c] ?? null);
+};
+function teste(l, coluna, expressao) {
+    if (expressao.startsWith("not.")) return !teste(l, coluna, expressao.slice(4));
+    const i = expressao.indexOf(".");
+    const op = expressao.slice(0, i), v = expressao.slice(i + 1);
+    const atual = ler(l, coluna);
+    const igual = (x) => String(atual) === x.replace(/^"|"$/g, "");
+    switch (op) {
+        case "eq": return atual !== null && igual(v);
+        case "neq": return atual !== null && !igual(v);
+        case "in": return atual !== null && (v.slice(1, -1).match(/"(?:[^"\\]|\\.)*"|[^,]+/g) ?? []).some(igual);
+        case "is": return v === "null" ? atual === null : String(atual) === v;
+        case "gt": case "gte": case "lt": case "lte": {
+            if (atual === null) return false;
+            const n = Number(v), a = typeof atual === "number" && !Number.isNaN(n) ? atual - n : String(atual) < v ? -1 : String(atual) > v ? 1 : 0;
+            return { gt: a > 0, gte: a >= 0, lt: a < 0, lte: a <= 0 }[op];
+        }
+        case "like": case "ilike":
+            return atual !== null && new RegExp(`^${v.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*")}$`, op === "ilike" ? "is" : "s").test(String(atual));
+        default: throw new Error(`operador não imitado: ${op}`);
+    }
+}
+function partes(texto) { // "a.eq.1,b.in.(x,y)" respeitando parênteses
+    const s = []; let nivel = 0, atual = "";
+    for (const c of texto) {
+        if (c === "(") nivel++;
+        if (c === ")") nivel--;
+        if (c === "," && !nivel) { s.push(atual); atual = ""; } else atual += c;
+    }
+    return atual ? [...s, atual] : s;
+}
+const FORA = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
+function filtrar(linhas, q) {
+    return linhas.filter((l) => [...q].every(([k, v]) => {
+        if (FORA.has(k)) return true;
+        if (k === "or") return partes(v.slice(1, -1)).some((p) => { const i = p.indexOf("."); return teste(l, p.slice(0, i), p.slice(i + 1)); });
+        return teste(l, k, v);
+    }));
+}
+function ordenar(linhas, ordem) {
+    if (!ordem) return linhas;
+    const chaves = ordem.split(",").map((o) => { const [c, dir = "asc", nulos] = o.split("."); return { c, d: dir === "desc" ? -1 : 1, fim: nulos ? nulos === "nullslast" : dir !== "desc" }; });
+    return [...linhas].sort((a, b) => {
+        for (const { c, d, fim } of chaves) {
+            const x = ler(a, c), y = ler(b, c);
+            if (x === y) continue;
+            if (x === null) return fim ? 1 : -1;
+            if (y === null) return fim ? -1 : 1;
+            return (x < y ? -1 : 1) * d;
+        }
+        return 0;
+    });
+}
+const LIGA = { label_id: "labels" };
+function escolher(l, select) {
+    if (!select || select === "*") return l;
+    return Object.fromEntries(partes(select.replace(/\s/g, "")).map((c) => {
+        const m = /^(\w+):(\w+)\((.*)\)$/.exec(c);
+        if (!m) return [c, l[c] ?? null];
+        const alvo = T[LIGA[m[2]]].find((x) => x.id === l[m[2]]);
+        return [m[1], alvo ? escolher(alvo, m[3]) : null];
+    }));
+}
+
+// ----------------------------------------------------- funções do Postgres
+const doCliente = (m) => m.sender_type === "cliente";
+function conversas({ p_canal, p_search, p_label_ids }) {
+    const busca = p_search?.toLowerCase();
+    return T["Clientes _WhatsApp"].filter((c) => c.canal === p_canal
+        && (!busca || (c.nome ?? "").toLowerCase().includes(busca) || c.telefone.includes(busca))
+        && (!p_label_ids?.length || T.lead_labels.some((x) => x.lead_id === c.id && p_label_ids.includes(x.label_id))),
+    ).map((c) => {
+        const ms = T.messages.filter((m) => m.telefone === c.telefone && m.canal === c.canal).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+        const u = ms[0];
+        return {
+            ...c, ms,
+            last_message_at: u?.created_at ?? null,
+            unread_count: ms.filter((m) => doCliente(m) && (!c.last_seen_at || m.created_at > c.last_seen_at)).length,
+            tem_email: T.email_replies.some((r) => r.lead_id === c.id),
+            aguardando: !!u && doCliente(u) && !c.telefone.endsWith("-group") && Date.now() - Date.parse(u.created_at) < 7 * 1440 * MINUTO,
+            labels: T.lead_labels.filter((x) => x.lead_id === c.id).map((x) => { const l = T.labels.find((t) => t.id === x.label_id); return { id: l.id, name: l.name, color: l.color }; }),
+        };
+    });
+}
+const RPC = {
+    list_clientes_by_last_msg(p) {
+        const base = conversas(p);
+        const conta = { total_count: base.length, count_nao_lidas: base.filter((c) => c.unread_count).length, count_favoritos: base.filter((c) => c.favorito).length, count_emails: base.filter((c) => c.tem_email).length };
+        const aba = { nao_lidas: (c) => c.unread_count > 0, aguardando: (c) => c.aguardando, favoritos: (c) => c.favorito, emails: (c) => c.tem_email }[p.p_aba] ?? (() => true);
+        const quando = (c) => c.last_message_at ?? c.created_at;
+        return base.filter(aba).sort((a, b) => (quando(a) < quando(b) ? 1 : -1)).slice(p.p_offset, p.p_offset + p.p_limit).map((c) => ({ ...c, ms: undefined, ...conta }));
+    },
+    contar_aguardando: (p) => conversas(p).filter((c) => c.aguardando).length,
+    previas_das_conversas: ({ p_canal, p_telefones }) => conversas({ p_canal }).filter((c) => p_telefones.includes(c.telefone)).map((c) => {
+        const u = c.ms[0];
+        let espera = null;
+        for (const m of c.ms) { if (!doCliente(m)) break; espera = m.created_at; }
+        return { telefone: c.telefone, texto: u?.content ?? null, tipo: u?.media_type ?? null, remetente: u?.sender_type ?? null, remetente_nome: u?.sender_name ?? null, esperando_desde: espera, etapa: T.kanban_columns.find((k) => k.id === c.kanban_column_id)?.name ?? null };
+    }),
+    get_dashboard_stats() {
+        const l = T["Clientes _WhatsApp"];
+        return { leads_total: l.length, leads_alegrando: l.length, leads_festas: 0, ia_ativa: l.filter((c) => c.ia_ativa).length, ia_manual: l.filter((c) => !c.ia_ativa).length, followups_count: 0 };
+    },
+    reorder_kanban_columns: ({ column_ids, new_positions }) => { column_ids.forEach((id, i) => { T.kanban_columns.find((k) => k.id === id).position = new_positions[i]; }); return null; },
+    reorder_task_lists: ({ list_ids, new_positions }) => { list_ids.forEach((id, i) => { T.task_lists.find((k) => k.id === id).position = new_positions[i]; }); return null; },
+};
+
+// ------------------------------------------------------------- tempo real
+function avisar(tipo, tabela, linha) {
+    if (regras.surdo) return;
+    for (const w of sockets) for (const [topico, { pedidos, junta }] of w.topicos) {
+        const ids = pedidos.filter((p) => p.table === tabela && (p.event === "*" || p.event === tipo)
+            && (!p.filter || tipo === "DELETE" || (() => { const [c, e] = p.filter.split(/=(.*)/s); return teste(linha, c, e); })())).map((p) => p.id);
+        if (!ids.length) continue;
+        const data = {
+            schema: "public", table: tabela, commit_timestamp: agora(), type: tipo, errors: null,
+            columns: Object.keys(linha).map((name) => ({ name, type: typeof linha[name] === "object" && linha[name] ? "jsonb" : typeof linha[name] === "boolean" ? "bool" : "text" })),
+            record: tipo === "DELETE" ? {} : linha, old_record: { id: linha.id },
+        };
+        w.send(JSON.stringify([junta, null, topico, "postgres_changes", { ids, data }]));
+    }
+}
+function inserir(tabela, linha, { avisa = true } = {}) {
+    const nova = { id: randomUUID(), created_at: agora(), updated_at: agora(), ...PADRAO[tabela]?.(), ...linha };
+    T[tabela].push(nova);
+    if (avisa) avisar("INSERT", tabela, nova);
+    return nova;
+}
+
+// ------------------------------------------------------------------ http
+const erro = (r, status, code, message, details = null) => { r.statusCode = status; r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ code, message, details, hint: null })); };
+
+function rest(q, r, url, corpo) {
+    const nome = decodeURIComponent(url.pathname.replace("/rest/v1/", ""));
+    const json = corpo.length ? JSON.parse(corpo) : null;
+    consultas.push(`${q.method} ${nome}`);
+    if (regras.quebrar.some((x) => nome.includes(x) || `${q.method} ${nome}`.includes(x))) return erro(r, 500, "XX000", "falha pedida pelo teste");
+
+    if (nome.startsWith("rpc/")) {
+        const f = RPC[nome.slice(4)];
+        if (!f) return erro(r, 404, "PGRST202", "função não existe");
+        r.setHeader("content-type", "application/json");
+        return r.end(JSON.stringify(f(json)));
+    }
+    if (!T[nome]) { console.error("[banco-falso] tabela não imitada:", nome); return erro(r, 404, "42P01", `tabela ${nome} não existe`); }
+
+    const p = url.searchParams, prefer = q.headers.prefer ?? "";
+    let linhas = [];
+    if (q.method === "POST") {
+        const unica = p.get("on_conflict")?.split(",") ?? CHAVE_UNICA[nome];
+        for (const l of [].concat(json)) {
+            const igual = unica && T[nome].find((x) => unica.every((c) => l[c] !== undefined && String(x[c]) === String(l[c])));
+            if (igual && prefer.includes("merge-duplicates")) { Object.assign(igual, l); avisar("UPDATE", nome, igual); linhas.push(igual); }
+            else if (igual && prefer.includes("ignore-duplicates")) continue;
+            else if (igual) return erro(r, 409, "23505", `duplicate key value violates unique constraint em ${nome}`);
+            else linhas.push(inserir(nome, l));
+        }
+        r.statusCode = 201;
+    } else {
+        linhas = filtrar(T[nome], p);
+        if (q.method === "PATCH") linhas.forEach((l) => { Object.assign(l, json); avisar("UPDATE", nome, l); });
+        if (q.method === "DELETE") {
+            T[nome] = T[nome].filter((l) => !linhas.includes(l));
+            linhas.forEach((l) => avisar("DELETE", nome, l));
+        }
+    }
+    const total = linhas.length;
+    linhas = ordenar(linhas, p.get("order"));
+    const de = Number(p.get("offset") ?? 0);
+    linhas = linhas.slice(de, p.has("limit") ? de + Number(p.get("limit")) : undefined).map((l) => escolher(l, p.get("select")));
+    r.setHeader("content-range", `${linhas.length ? `0-${linhas.length - 1}` : "*"}/${prefer.includes("count=") ? total : "*"}`);
+    r.setHeader("content-type", "application/json");
+    if ((q.headers.accept ?? "").includes("vnd.pgrst.object")) {
+        if (linhas.length !== 1) return erro(r, 406, "PGRST116", "JSON object requested, multiple (or no) rows returned", `The result contains ${linhas.length} rows`);
+        return r.end(JSON.stringify(linhas[0]));
+    }
+    r.end(q.method === "HEAD" ? undefined : JSON.stringify(q.method === "GET" || prefer.includes("return=representation") ? linhas : null));
+}
+
+function arquivo(q, r, chave, corpo) {
+    if (regras.quebrar.includes("arquivo") && q.method === "PUT") { r.statusCode = 500; return r.end(); }
+    if (q.method === "PUT" || q.method === "POST") { arquivos.set(chave, { tipo: q.headers["content-type"], corpo }); r.setHeader("content-type", "application/json"); return r.end(q.method === "POST" ? JSON.stringify({ Key: chave }) : undefined); }
+    if (q.method === "DELETE") { arquivos.delete(chave); r.statusCode = 204; return r.end(); }
+    const a = arquivos.get(chave);
+    if (!a) { r.statusCode = 404; return r.end(q.method === "HEAD" ? undefined : '{"statusCode":"404","error":"not_found","message":"Object not found"}'); }
+    r.setHeader("content-type", a.tipo ?? "application/octet-stream");
+    r.setHeader("content-length", a.corpo.length);
+    r.end(q.method === "HEAD" ? undefined : a.corpo);
+}
+
+const COMANDOS = {
+    zerar: () => { zerar(); return {}; },
+    tabela: ({ nome }) => T[nome],
+    inserir: ({ nome, linha, avisa }) => inserir(nome, linha, { avisa }),
+    mudar: ({ nome, id, valores }) => { const l = T[nome].find((x) => x.id === id); Object.assign(l, valores); avisar("UPDATE", nome, l); return l; },
+    regras: (r) => { Object.assign(regras, r); return regras; },
+    saidas: () => saidas,
+    consultas: () => { const c = consultas; consultas = []; return c; },
+    arquivo: ({ chave, tipo, base64 }) => { arquivos.set(chave, { tipo, corpo: Buffer.from(base64, "base64") }); return {}; },
+    arquivos: () => [...arquivos].map(([chave, a]) => ({ chave, tipo: a.tipo, tamanho: a.corpo.length })),
+};
+
+const servidor = http.createServer((q, r) => {
+    const pedacos = [];
+    q.on("data", (d) => pedacos.push(d));
+    q.on("end", async () => {
+        const corpo = Buffer.concat(pedacos);
+        const url = new URL(q.url, "http://x");
+        const via = decodeURIComponent(url.pathname);
+        r.setHeader("access-control-allow-origin", "*");
+        r.setHeader("access-control-allow-headers", "*");
+        r.setHeader("access-control-allow-methods", "*");
+        r.setHeader("access-control-expose-headers", "*");
+        try {
+            if (q.method === "OPTIONS") return r.end();
+            if (via.startsWith("/_teste/")) { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify(COMANDOS[via.slice(8)](corpo.length ? JSON.parse(corpo) : {}) ?? null)); }
+            if (via.startsWith("/rest/v1/")) return rest(q, r, url, corpo);
+            if (via.startsWith("/zapi/") || via.startsWith("/n8n/")) {
+                const para = via.startsWith("/zapi/") ? "whatsapp" : "n8n";
+                const rota = via.split("/").pop();
+                const json = corpo.length ? JSON.parse(corpo) : Object.fromEntries(url.searchParams);
+                if (regras.lento) await new Promise((ok) => setTimeout(ok, regras.lento));
+                r.setHeader("content-type", "application/json");
+                if (rota === "me") return r.end('{"receiveCallbackSentByMe":true,"receivedAndDeliveryCallbackUrl":"teste"}');
+                if (rota === "profile-picture") return r.end('{"link":null}');
+                saidas.push({ para, rota, metodo: q.method, corpo: json });
+                if (regras.recusar.includes(rota)) { r.statusCode = 400; return r.end('{"error":"recusado pelo teste"}'); }
+                return r.end(JSON.stringify({ messageId: `WPP${saidas.length}` }));
+            }
+            // O R2 e o Storage do Supabase guardam no mesmo lugar; muda o prefixo.
+            if (via.startsWith("/midia/")) return arquivo(q, r, via.slice(7), corpo);
+            if (via.startsWith("/storage/v1/object/list/")) { const { prefix = "" } = JSON.parse(corpo); r.setHeader("content-type", "application/json"); return r.end(JSON.stringify([...arquivos.keys()].filter((k) => k.startsWith(`${via.slice(24)}/${prefix}`)).map((k) => ({ name: k.split("/").pop(), id: k, updated_at: agora(), created_at: agora(), metadata: {} })))); }
+            if (via.startsWith("/storage/v1/object/")) return arquivo(q, r, via.slice(19).replace(/^(public|authenticated)\//, ""), corpo);
+            r.statusCode = 404;
+            r.end();
+        } catch (e) {
+            console.error("[banco-falso]", q.method, q.url, e);
+            erro(r, 500, "TESTE", String(e));
+        }
+    });
+});
+
+new WebSocketServer({ server: servidor }).on("connection", (w) => {
+    w.topicos = new Map();
+    sockets.add(w);
+    w.on("close", () => sockets.delete(w));
+    w.on("message", (cru) => {
+        const [junta, ref, topico, evento, carga] = JSON.parse(cru);
+        const responder = (ev, c, rf = null) => w.send(JSON.stringify([junta, rf, topico, ev, c]));
+        if (evento === "phx_join") {
+            const pedidos = (carga.config?.postgres_changes ?? []).map((p, i) => ({ ...p, id: i + 1 + w.topicos.size * 100 }));
+            w.topicos.set(topico, { pedidos, junta });
+            responder("phx_reply", { status: "ok", response: { postgres_changes: pedidos } }, ref);
+            responder("system", { status: "ok", extension: "postgres_changes", message: "Subscribed", channel: topico });
+        } else {
+            if (evento === "phx_leave") w.topicos.delete(topico);
+            responder("phx_reply", { status: "ok", response: {} }, ref);
+        }
+    });
+});
+
+const porta = Number(process.env.PORTA_BANCO ?? 5544);
+servidor.listen(porta, "127.0.0.1", () => console.log(`[banco-falso] pronto em ${porta}`));
