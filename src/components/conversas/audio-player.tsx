@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 
 interface AudioPlayerProps {
   src: string;
-  variant?: "sent" | "received";
   className?: string;
   /**
    * Duração em segundos vinda do servidor (ex: metadata.audioSeconds do
@@ -27,7 +26,7 @@ function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function AudioPlayer({ src, variant = "received", className, initialDuration }: AudioPlayerProps) {
+export function AudioPlayer({ src, className, initialDuration }: AudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -135,10 +134,7 @@ export function AudioPlayer({ src, variant = "received", className, initialDurat
   return (
     <div
       className={cn(
-        "flex items-center gap-3 px-3 py-2 rounded-xl min-w-[220px] max-w-[280px]",
-        variant === "sent"
-          ? "bg-[#191918]/5 dark:bg-white/5"
-          : "bg-[#E0E7FF] dark:bg-[#2d3347]/60",
+        "flex w-[260px] max-w-full items-center gap-3",
         className
       )}
     >
@@ -156,7 +152,7 @@ export function AudioPlayer({ src, variant = "received", className, initialDurat
       <button
         type="button"
         onClick={togglePlay}
-        className="flex items-center justify-center w-9 h-9 rounded-full bg-brand-400 hover:bg-brand-500 active:scale-95 text-white shrink-0 transition-colors"
+        className="flex items-center justify-center w-9 h-9 rounded-full bg-[#171614] hover:bg-[#2E2B27] active:scale-95 text-white shrink-0 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:bg-white dark:text-[#171614]"
         aria-label={isPlaying ? "Pausar" : "Reproduzir"}
       >
         {isPlaying
@@ -171,18 +167,18 @@ export function AudioPlayer({ src, variant = "received", className, initialDurat
           onPointerMove={onBarPointerMove}
           onPointerUp={onBarPointerUp}
           onPointerCancel={onBarPointerUp}
-          className="relative h-1.5 rounded-full cursor-pointer bg-[#191918]/15 dark:bg-white/15 touch-none"
+          className="relative h-1.5 cursor-pointer touch-none rounded-full bg-[#171614]/15 before:absolute before:-inset-y-3 before:inset-x-0 dark:bg-white/20"
         >
           <div
-            className="absolute inset-y-0 left-0 rounded-full bg-brand-400"
+            className="absolute inset-y-0 left-0 rounded-full bg-[#FF6B2C]"
             style={{ width: `${progressPct}%` }}
           />
           <div
-            className="absolute top-1/2 w-3 h-3 -translate-y-1/2 -translate-x-1/2 rounded-full bg-brand-400 shadow-sm transition-opacity"
+            className="absolute top-1/2 w-3 h-3 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[#FF6B2C] shadow-sm transition-opacity"
             style={{ left: `${progressPct}%`, opacity: duration > 0 ? 1 : 0 }}
           />
         </div>
-        <div className="flex items-center justify-between text-[10px] text-[#191918]/60 dark:text-white/50 tabular-nums">
+        <div className="flex items-center justify-between text-[11.5px] text-[#676057] dark:text-[#C9C1B3] tabular-nums">
           <div className="flex items-center gap-1">
             <Mic className="w-3 h-3" />
             <span>{formatTime(displayTime)}</span>
@@ -190,10 +186,10 @@ export function AudioPlayer({ src, variant = "received", className, initialDurat
           <button
             type="button"
             onClick={cycleSpeed}
-            className="px-1.5 py-0.5 rounded bg-[#191918]/10 dark:bg-white/10 hover:bg-[#191918]/15 dark:hover:bg-white/15 font-medium text-[#191918]/70 dark:text-white/70"
+            className="relative rounded-full bg-[#171614]/10 px-2 py-0.5 font-bold text-[#171614] outline-none before:absolute before:-inset-2 hover:bg-[#171614]/15 focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:bg-white/15 dark:text-white"
             aria-label="Velocidade de reprodução"
           >
-            {speed}x
+            {String(speed).replace(".", ",")}x
           </button>
         </div>
       </div>

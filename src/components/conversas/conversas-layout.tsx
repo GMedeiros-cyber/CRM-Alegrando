@@ -2,12 +2,11 @@
 
 import { useState, useEffect, useRef, useTransition, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import Image from "next/image";
-import { Switch } from "@/components/ui/switch";
-import { ChatWindow } from "./chat-window";
-import { EmojiPickerInput } from "./emoji-picker-input";
+import { ChatWindow, type ChatWindowHandles } from "./chat-window";
+import { ChatCabecalho } from "./chat-cabecalho";
+import { ChatCompositor } from "./chat-compositor";
 import { NovoLeadModal } from "./novo-lead-modal";
-import { RespostasRapidasMenu, useRespostasRapidasMenu } from "./respostas-rapidas-menu";
+import { useRespostasRapidasMenu } from "./respostas-rapidas-menu";
 import { RespostasRapidasModal } from "./respostas-rapidas-modal";
 import { CriarTagModal } from "@/components/labels/criar-tag-modal";
 import { primeiroNome } from "@/lib/respostas-rapidas";
@@ -18,9 +17,7 @@ import type { FiltroIa, FiltroTipo } from "./filtros-lista";
 import { LeadListSkeleton } from "./lead-list-skeleton";
 import { AttachmentPreview, mimeDe, type ChatAttachment } from "./attachment-preview";
 import { ImageEditor, type EditState } from "./image-editor";
-import { DrivePickerButton } from "@/components/emails/drive-picker-button";
 import { AudioPlayer } from "./audio-player";
-import { AudioRecorder } from "./audio-recorder";
 import { ClienteDetailPanel, INITIAL_FORM } from "./cliente-detail-panel";
 import type { FormState, TaskItem } from "./cliente-detail-panel";
 import {
@@ -58,27 +55,22 @@ import type {
     ListaAba,
 } from "@/lib/actions/leads";
 import {
-    Search,
-    Bot,
-    UserRound,
-    Send,
     Loader2,
-    MessageSquare,
     CheckCircle2,
     AlertCircle,
-    ArrowLeft,
+    SendHorizontal,
     PanelRightOpen,
     PanelRightClose,
-    Paperclip,
     X,
-    Users,
     Mail,
 } from "lucide-react";
 import {
     Sheet,
     SheetContent,
 } from "@/components/ui/sheet";
-import { cn, isValidPhotoUrl } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { textoVisivel } from "@/lib/texto-mensagem";
+import { estaAguardando } from "@/lib/previa-conversa";
 import { supabase } from "@/lib/supabase/client";
 import { listLabels } from "@/lib/actions/labels";
 import type { Label, LabelColor } from "@/lib/types/labels";
@@ -101,19 +93,6 @@ function mapRowToLabel(row: Record<string, unknown>): Label {
 // =============================================
 // STATUS STYLES
 // =============================================
-/**
- * Envoltório ÚNICO dos quatro botões do rodapé do chat (emoji, clipe, Drive,
- * microfone): mesmo alvo de 40px, mesma borda, mesmo hover. Antes cada um
- * tinha o seu — clipe e microfone com borda, emoji e Drive sem, tamanhos
- * diferentes. O microfone (audio-recorder.tsx) já usa exatamente estas classes.
- * Nenhuma ação aqui é só-no-hover: o hover muda cor, não visibilidade (§3).
- */
-const BOTAO_RODAPE =
-    "flex items-center justify-center w-10 h-10 rounded-xl transition-colors shrink-0 border "
-    + "hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] border-[#C7D2FE] dark:border-[#3d4a60]/50 "
-    + "text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white "
-    + "disabled:opacity-30 disabled:cursor-not-allowed";
-
 const statusStyles: Record<string, string> = {
     ativo: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
     inativo: "bg-[#C7D2FE]/20 text-[#37352F] dark:text-[#cbd5e1] border-[#A5B4FC] dark:border-[#4a5568]/40",
@@ -141,11 +120,12 @@ interface ListaVaziaProps {
     titulo: string;
     texto: string;
     acao?: { rotulo: string; aoClicar: () => void };
+    centro?: boolean;
 }
 
-function ListaVazia({ titulo, texto, acao }: ListaVaziaProps) {
+function ListaVazia({ titulo, texto, acao, centro }: ListaVaziaProps) {
     return (
-        <div className="flex flex-col items-center px-6 py-14 text-center">
+        <div className={cn("flex flex-col items-center px-6 py-14 text-center", centro && "flex-1 justify-center")}>
             <p className="font-titulo text-[16px] font-semibold text-[#171614] dark:text-white">{titulo}</p>
             <p className="mt-1 max-w-[240px] text-[13px] leading-5 text-[#676057] dark:text-[#94a3b8]">{texto}</p>
             {acao && (
@@ -210,7 +190,6 @@ export function ConversasLayout() {
     // entre filtros (canal/labels/search) quando o cache anterior seria errado.
     const [showFilterSkeleton, setShowFilterSkeleton] = useState(false);
     const [loadingCliente, setLoadingCliente] = useState(false);
-    const [isSendingMessage, startSendingMessage] = useTransition();
     const [isSavingCliente, startSavingCliente] = useTransition();
     const [isRunningAction, startRunningAction] = useTransition();
     const [toast, setToast] = useState<{
@@ -227,6 +206,7 @@ export function ConversasLayout() {
     const [chatMessage, setChatMessage] = useState("");
     const addOptimisticRef = useRef<((content: string, senderName?: string, mediaType?: import("@/lib/actions/leads").LeadMessage["mediaType"]) => string) | null>(null);
     const removeOptimisticRef = useRef<((id: string) => void) | null>(null);
+    const sincronizarChatRef = useRef<(() => Promise<void>) | null>(null);
     const updateOptimisticRef = useRef<((id: string, updates: Partial<import("@/lib/actions/leads").LeadMessage>) => void) | null>(null);
     // Retry de envios falhos: id do balão falho → função que reenvia o conteúdo
     const failedRetryRef = useRef<Map<string, () => void>>(new Map());
@@ -428,7 +408,6 @@ export function ConversasLayout() {
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     // Editor de imagem aberto sobre um item da bandeja (null = fechado).
     const [editandoAnexoId, setEditandoAnexoId] = useState<string | null>(null);
-    const fileInputRef = useRef<HTMLInputElement>(null);
     const chatInputRef = useRef<HTMLTextAreaElement>(null);
 
     /**
@@ -473,13 +452,18 @@ export function ConversasLayout() {
         texto: chatMessage,
         valores: { nome: primeiroNome(cliente?.nome), atendente: usuarioClerk?.firstName },
         onInserir: (conteudo) => {
-            // Entra NA CAIXA, para revisar — nunca envia direto.
-            setChatMessage(conteudo);
+            // Entra NA CAIXA, para revisar — nunca envia direto. No lugar da "/"
+            // digitada; aberto pelo botão, no ponto do cursor, sem apagar nada.
+            const el = chatInputRef.current;
+            const pelaBarra = chatMessage.startsWith("/");
+            const inicio = pelaBarra ? 0 : (el?.selectionStart ?? chatMessage.length);
+            const fim = pelaBarra ? chatMessage.length : (el?.selectionEnd ?? inicio);
+            setChatMessage(chatMessage.slice(0, inicio) + conteudo + chatMessage.slice(fim));
             setTimeout(() => {
-                const el = chatInputRef.current;
-                if (!el) return;
-                el.focus();
-                el.setSelectionRange(el.value.length, el.value.length);
+                const caixa = chatInputRef.current;
+                if (!caixa) return;
+                caixa.focus();
+                caixa.setSelectionRange(inicio + conteudo.length, inicio + conteudo.length);
             }, 0);
         },
     });
@@ -487,7 +471,47 @@ export function ConversasLayout() {
     // Audio attachment (preview before send)
     const [audioAttachment, setAudioAttachment] = useState<{ file: File; previewUrl: string } | null>(null);
     const [isSendingFile, setIsSendingFile] = useState(false);
-    const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+    const gravandoRef = useRef(false);
+
+    /**
+     * Rascunho por conversa: texto, anexos, áudio e citação ficam com o lead em
+     * que foram escritos. Antes a caixa era uma só, e o que se escrevia para uma
+     * escola continuava ali ao abrir outra, a um Enter da pessoa errada.
+     */
+    type Rascunho = {
+        texto: string;
+        anexos: ChatAttachment[];
+        audio: { file: File; previewUrl: string } | null;
+        resposta: import("@/lib/actions/leads").LeadMessage | null;
+    };
+    const rascunhos = useRef<Map<string, Rascunho>>(new Map());
+    const rascunhoAtual = useRef<Rascunho>({ texto: "", anexos: [], audio: null, resposta: null });
+    useEffect(() => {
+        rascunhoAtual.current = {
+            // Editando, a caixa tem a mensagem antiga; o rascunho é o que havia antes.
+            texto: editandoMsg ? rascunhoAntesDaEdicao.current : chatMessage,
+            anexos: attachments,
+            audio: audioAttachment,
+            resposta: replyTo,
+        };
+    }, [chatMessage, attachments, audioAttachment, replyTo, editandoMsg]);
+    const trocarRascunho = useCallback((para: string | null) => {
+        const de = selectedTelefoneRef.current;
+        if (de === para) return;
+        if (de) rascunhos.current.set(de, rascunhoAtual.current);
+        const novo = (para && rascunhos.current.get(para)) || { texto: "", anexos: [], audio: null, resposta: null };
+        setChatMessage(novo.texto);
+        setAttachments(novo.anexos);
+        setAudioAttachment(novo.audio);
+        setReplyTo(novo.resposta);
+        setEditandoMsg(null);
+        rascunhoAntesDaEdicao.current = "";
+        setEditandoAnexoId(null);
+        if (gravandoRef.current) {
+            gravandoRef.current = false;
+            setToast({ type: "error", text: "A gravação foi descartada ao trocar de conversa." });
+        }
+    }, []);
 
     const firstCaptionRef = useRef<HTMLTextAreaElement>(null);
     const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -508,7 +532,8 @@ export function ConversasLayout() {
     // Auto-hide toast
     useEffect(() => {
         if (toast) {
-            const t = setTimeout(() => setToast(null), 3000);
+            // Erro fica mais tempo: costuma ter mais texto e pedir uma ação.
+            const t = setTimeout(() => setToast(null), toast.type === "error" ? 6000 : 2500);
             return () => clearTimeout(t);
         }
     }, [toast]);
@@ -1141,8 +1166,11 @@ export function ConversasLayout() {
         } catch (err) {
             setToast({ type: "error", text: `Erro ao carregar cliente: ${err}` });
         } finally {
-            setLoadingCliente(false);
-            setLoadingAgendamentos(false);
+            // Carga antiga não desliga o "carregando" da conversa nova.
+            if (loadClienteVersionRef.current === version) {
+                setLoadingCliente(false);
+                setLoadingAgendamentos(false);
+            }
         }
     }, []);
 
@@ -1158,13 +1186,14 @@ export function ConversasLayout() {
         function aoVoltar() {
             const params = new URLSearchParams(window.location.search);
             const telefone = params.get("telefone");
+            trocarRascunho(telefone);
             setSelectedTelefone(telefone);
             setSelectedCanal(params.get("canal") || CANAL_ATIVO);
             setMobileView(telefone ? "chat" : "list");
         }
         window.addEventListener("popstate", aoVoltar);
         return () => window.removeEventListener("popstate", aoVoltar);
-    }, []);
+    }, [trocarRascunho]);
 
     // No celular, a conversa aberta ocupa a tela toda: o menu de baixo sai.
     // Só CSS lê o atributo (globals.css), e só abaixo de 768px.
@@ -1177,11 +1206,10 @@ export function ConversasLayout() {
     // Select cliente and mark as read
     const handleSelectCliente = useCallback(
         async (telefone: string, canal: string = "alegrando") => {
+            trocarRascunho(telefone);
             setSelectedTelefone(telefone);
             setSelectedCanal(canal);
             setMobileView("chat");
-            setReplyTo(null);
-            setEditandoMsg(null);
 
             // `history.pushState` em vez de `router.push`: a URL existe só para
             // o lead selecionado sobreviver a um F5 e poder ser compartilhado —
@@ -1190,13 +1218,18 @@ export function ConversasLayout() {
             // cada troca de lead: uma ida ao serverless que, com a função fria,
             // custava segundos. Continua sendo pushState (e não replaceState)
             // para o botão voltar do navegador percorrer os leads visitados.
+            //
+            // O primeiro argumento é o estado que o Next já pôs no histórico, e
+            // não `null`: com `null` o Next intercepta e põe uma navegação na
+            // fila das server actions. Se havia uma no meio (mensagem saindo), a
+            // busca do lead novo se perdia e a tela carregava para sempre.
             window.history.pushState(
-                null,
+                window.history.state,
                 "",
                 `/conversas?telefone=${telefone}&canal=${canal}`,
             );
         },
-        []
+        [trocarRascunho]
     );
 
     useEffect(() => {
@@ -1311,8 +1344,8 @@ export function ConversasLayout() {
                 setToast({
                     type: "success",
                     text: newVal
-                        ? "IA reativada — n8n voltará a responder."
-                        : "IA pausada — equipe assumiu o atendimento.",
+                        ? "A Jade voltou a responder esta conversa."
+                        : "Conversa assumida. A Jade parou de responder.",
                 });
             } catch (err) {
                 setToast({ type: "error", text: `Erro: ${err}` });
@@ -1323,6 +1356,12 @@ export function ConversasLayout() {
     // Marca o balão optimistic como falho e registra o retry — clique no
     // balão (ChatWindow → handleRetryFailed) reenvia o mesmo conteúdo.
     function markSendFailed(optimisticId: string | null, retry: () => void) {
+        // O balão mora na conversa de onde saiu. Se a pessoa já está em outra,
+        // ninguém veria a falha: avisa por cima, com o nome.
+        if (String(cliente?.telefone) !== String(selectedTelefoneRef.current)) {
+            setToast({ type: "error", text: `Não foi enviada para ${cliente?.nome || cliente?.telefone}. Abra a conversa e envie de novo.` });
+            return;
+        }
         if (!optimisticId) return;
         updateOptimisticRef.current?.(optimisticId, { _failed: true });
         failedRetryRef.current.set(optimisticId, retry);
@@ -1335,14 +1374,33 @@ export function ConversasLayout() {
         retry?.();
     }
 
+    /** Balão só na conversa de origem: um envio em fila não aparece na de outro cliente. */
+    function balaoOtimista(telefone: string, ...args: Parameters<NonNullable<typeof addOptimisticRef.current>>): string | null {
+        if (String(telefone) !== String(selectedTelefoneRef.current)) return null;
+        return addOptimisticRef.current?.(...args) ?? null;
+    }
+
+    /** O Realtime costuma confirmar em menos de 1s; se não veio, pergunta ao servidor. */
+    function confirmarEnvio(telefone: string) {
+        setTimeout(() => {
+            if (String(telefone) === String(selectedTelefoneRef.current)) void sincronizarChatRef.current?.();
+        }, 2500);
+    }
+
+    /** Quem escreveu a mensagem, do jeito que aparece para o cliente na citação. */
+    function autorDa(msg: import("@/lib/actions/leads").LeadMessage): string {
+        if (msg.senderType !== "cliente" && msg.senderType !== "lead") return msg.senderType === "ia" ? "Jade" : "Alegrando";
+        return (isGroupTelefone(cliente?.telefone ?? "") ? msg.senderName : cliente?.nome || msg.senderName) || "Cliente";
+    }
+
     function sendTextMessage(text: string, currentReply: import("@/lib/actions/leads").LeadMessage | null) {
         if (!cliente?.telefone) return;
         const senderName = "Alegrando";
-        const optimisticId = addOptimisticRef.current?.(text, senderName) ?? null;
+        const optimisticId = balaoOtimista(cliente.telefone, text, senderName);
 
         (async () => {
             try {
-                let res: { success: boolean };
+                let res: { success: boolean; error?: string; aviso?: string };
                 if (currentReply) {
                     const { replyToMessage } = await import("@/lib/actions/messages");
                     res = await replyToMessage({
@@ -1351,8 +1409,9 @@ export function ConversasLayout() {
                         senderName,
                         iaAtiva: cliente.iaAtiva,
                         replyToZapiId: currentReply.zapiMessageId ?? null,
-                        replyToContent: currentReply.content,
-                        replyToSenderName: currentReply.senderName ?? null,
+                        // O que a pessoa lê, e não `url|||legenda` da mídia.
+                        replyToContent: textoVisivel(currentReply).slice(0, 300),
+                        replyToSenderName: autorDa(currentReply),
                         canal: cliente.canal,
                     });
                 } else {
@@ -1365,8 +1424,12 @@ export function ConversasLayout() {
                     });
                 }
                 if (!res.success) {
+                    console.error("[conversas] envio:", res.error);
                     markSendFailed(optimisticId, () => sendTextMessage(text, currentReply));
+                    return;
                 }
+                if (res.aviso) setToast({ type: "error", text: res.aviso });
+                confirmarEnvio(cliente.telefone);
             } catch {
                 markSendFailed(optimisticId, () => sendTextMessage(text, currentReply));
             }
@@ -1385,6 +1448,10 @@ export function ConversasLayout() {
 
     // ========= Edição de mensagem (Z-API, só texto da equipe) =========
     function iniciarEdicaoMensagem(msg: import("@/lib/actions/leads").LeadMessage) {
+        if (attachments.length > 0) {
+            setToast({ type: "error", text: "Envie ou tire os anexos antes de editar uma mensagem." });
+            return;
+        }
         if (!editandoMsg) rascunhoAntesDaEdicao.current = chatMessage;
         setReplyTo(null);
         setEditandoMsg(msg);
@@ -1401,6 +1468,24 @@ export function ConversasLayout() {
         setEditandoMsg(null);
         setChatMessage(rascunhoAntesDaEdicao.current);
         rascunhoAntesDaEdicao.current = "";
+    }
+
+    /** Arquivo do Drive: já está no R2, entra na mesma bandeja do clipe. */
+    function anexarDoDrive(a: { path: string; url: string; filename: string; mimeType?: string | null; size?: number | null }) {
+        const mime = a.mimeType ?? "application/octet-stream";
+        setAttachments((prev) => [...prev, {
+            kind: "remote",
+            id: Date.now().toString() + Math.random().toString(36).slice(2),
+            caption: "",
+            // O bucket é público e manda CORS: a URL do R2 serve de prévia.
+            preview: mime.startsWith("image/") || mime.startsWith("video/") ? a.url : null,
+            path: a.path,
+            url: a.url,
+            name: a.filename,
+            mime,
+            size: a.size ?? 0,
+        }]);
+        setTimeout(() => firstCaptionRef.current?.focus(), 50);
     }
 
     async function salvarEdicaoMensagem() {
@@ -1504,6 +1589,8 @@ export function ConversasLayout() {
                 // as variações de search/canal podem ter referência a ele).
                 clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
                 clientesListCache.current.clear();
+                trocarRascunho(null);
+                rascunhos.current.delete(selectedTelefone);
                 setSelectedTelefone(null);
                 setCliente(null);
                 setMobileView("list");
@@ -1607,11 +1694,6 @@ export function ConversasLayout() {
         setTimeout(() => firstCaptionRef.current?.focus(), 50);
     }
 
-    function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-        adicionarArquivos(Array.from(e.target.files || []));
-        e.target.value = "";
-    }
-
     /**
      * Colar na caixa do chat.
      *
@@ -1631,30 +1713,12 @@ export function ConversasLayout() {
         adicionarArquivos(arquivos);
     }
 
-    /**
-     * Quebra de linha do Alt+Enter.
-     *
-     * `execCommand` em vez de montar a string na mão porque ele passa pela pilha
-     * de desfazer do navegador e mantém o cursor onde estava — Ctrl+Z continua
-     * funcionando. O `else` cobre o dia em que o navegador aposentar a API: aí o
-     * cursor é reposicionado à mão, no frame seguinte, já que o valor só chega
-     * ao DOM depois do render do React.
-     */
-    function inserirQuebraDeLinha() {
-        const el = chatInputRef.current;
-        if (!el) return;
-        el.focus();
-        if (document.execCommand("insertText", false, "\n")) return;
-
-        const inicio = el.selectionStart ?? el.value.length;
-        const fim = el.selectionEnd ?? inicio;
-        const novo = `${el.value.slice(0, inicio)}\n${el.value.slice(fim)}`;
-        setChatMessage(novo);
-        requestAnimationFrame(() => {
-            const alvo = chatInputRef.current;
-            if (alvo) alvo.selectionStart = alvo.selectionEnd = inicio + 1;
-        });
-    }
+    const registrarChat = useCallback((fns: ChatWindowHandles) => {
+        addOptimisticRef.current = fns.addOptimisticMessage;
+        removeOptimisticRef.current = fns.removeMessageById;
+        updateOptimisticRef.current = fns.updateMessageById;
+        sincronizarChatRef.current = fns.sincronizar;
+    }, []);
 
     // ========= Audio record / send handlers =========
     function handleAudioRecorded(file: File, previewUrl: string) {
@@ -1675,7 +1739,7 @@ export function ConversasLayout() {
     // reconciliada com a URL real do R2 quando a action retorna — sem esperar o
     // ciclo todo (mata o delay percebido).
     function sendAudioCore(file: File, previewUrl: string, senderName: string, telefone: string, canal: string) {
-        const optimisticId = addOptimisticRef.current?.(previewUrl, senderName, "audio") ?? null;
+        const optimisticId = balaoOtimista(telefone, previewUrl, senderName, "audio");
         (async () => {
             try {
                 const formData = new FormData();
@@ -1730,7 +1794,7 @@ export function ConversasLayout() {
             const optimisticContent = mediaType === "document"
                 ? `${att.url}|||${att.name}`
                 : (caption ? `${att.url}|||${caption}` : att.url);
-            const optId = addOptimisticRef.current?.(optimisticContent, senderName, mediaType) ?? null;
+            const optId = balaoOtimista(cliente.telefone, optimisticContent, senderName, mediaType);
             try {
                 const res = await sendUploadedFileMessage({
                     path: att.path,
@@ -1748,14 +1812,13 @@ export function ConversasLayout() {
                     } else if (optId) {
                         removeOptimisticRef.current?.(optId);
                     }
-                } else if (optId) {
-                    markSendFailed(optId, () => { void sendAttachment(att); });
                 } else {
-                    setToast({ type: "error", text: res.error || "Erro ao enviar arquivo." });
+                    console.error("[conversas] anexo do Drive:", res.error);
+                    markSendFailed(optId, () => { void sendAttachment(att); });
                 }
             } catch (err) {
-                if (optId) markSendFailed(optId, () => { void sendAttachment(att); });
-                else setToast({ type: "error", text: `Erro ao enviar arquivo: ${err}` });
+                console.error("[conversas] anexo do Drive:", err);
+                markSendFailed(optId, () => { void sendAttachment(att); });
             }
             return;
         }
@@ -1771,15 +1834,12 @@ export function ConversasLayout() {
         const optimisticContent = mediaType === "document"
             ? `${localUrl}|||${att.file.name}` // nome real no card enquanto envia
             : (caption ? `${localUrl}|||${caption}` : localUrl);
-        const optimisticId = addOptimisticRef.current?.(optimisticContent, senderName, mediaType) ?? null;
+        const optimisticId = balaoOtimista(cliente.telefone, optimisticContent, senderName, mediaType);
 
         // Falha = o próprio balão fica marcado com retry (clique reenvia) — sem banner.
         const markFailed = (errText: string) => {
-            if (optimisticId) {
-                markSendFailed(optimisticId, () => { void sendAttachment(att); });
-            } else {
-                setToast({ type: "error", text: errText });
-            }
+            console.error("[conversas] anexo:", errText);
+            markSendFailed(optimisticId, () => { void sendAttachment(att); });
         };
 
         try {
@@ -1911,7 +1971,12 @@ export function ConversasLayout() {
     // =============================================
     // RENDER
     // =============================================
-    const detailPanelContent = selectedTelefone && cliente ? (
+    // Ficha, conversa e envio são de UM cliente. Enquanto o novo não chega (ou se
+    // a carga falhar) o anterior não pode continuar na tela: escrever ou salvar
+    // ali cairia na pessoa errada.
+    const conversaPronta = !!cliente && String(cliente.telefone) === String(selectedTelefone);
+    const itemDaLista = clientesList.find((c) => String(c.telefone) === String(selectedTelefone) && c.canal === selectedCanal);
+    const detailPanelContent = selectedTelefone && cliente && conversaPronta ? (
         <ClienteDetailPanel
             cliente={cliente}
             selectedTelefone={selectedTelefone}
@@ -2100,8 +2165,8 @@ export function ConversasLayout() {
         />
     ) : (
         <div className="flex flex-col items-center justify-center h-full text-center px-6">
-            <p className="text-sm text-[#6366F1] dark:text-[#94a3b8]">
-                Selecione um cliente para ver os detalhes
+            <p className="text-[13px] text-[#676057] dark:text-[#94a3b8]">
+                {!selectedTelefone ? "Selecione um cliente para ver os detalhes" : loadingCliente ? "Carregando a ficha" : "A ficha não carregou."}
             </p>
         </div>
     );
@@ -2129,10 +2194,23 @@ export function ConversasLayout() {
 
     return (
         // `data-tela-cheia` tira a margem e o teto de largura do layout do app.
-        <div data-tela-cheia className="flex h-[calc(100dvh-var(--menu-baixo))] overflow-hidden bg-background">
+        <div data-tela-cheia className="flex h-[calc(100dvh-var(--menu-baixo))] overflow-hidden bg-[#F6F1E7] dark:bg-[#141c2c]">
+            {/* Fora do chat de propósito: criar tag ou favoritar sem conversa aberta
+                também dá aviso, e antes ele não aparecia. */}
+            {toast && (
+                <div role="status" className="pointer-events-none fixed inset-x-4 top-4 z-[70] flex justify-center">
+                    <div className="flex max-w-md items-center gap-2.5 rounded-[18px] bg-[#171614] px-4 py-3 text-[13.5px] font-semibold text-white shadow-xl shadow-black/20 animate-in fade-in slide-in-from-top-3 dark:bg-white dark:text-[#171614]">
+                        {toast.type === "success"
+                            ? <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-[#7BD1A0] dark:text-[#2F7D55]" />
+                            : <AlertCircle className="h-[18px] w-[18px] shrink-0 text-[#FF9A6E] dark:text-[#B3261E]" />}
+                        {toast.text}
+                    </div>
+                </div>
+            )}
+
             {/* =================== LEFT: CLIENTE LIST =================== */}
             <div className={cn(
-                "w-full shrink-0 md:w-[325px] lg:w-[350px] xl:w-[372px] md:border-r border-[#E6DDCD] dark:border-[#2d3347] flex-col bg-[#F6F1E7] dark:bg-[#141c2c]",
+                "w-full shrink-0 md:w-[325px] lg:w-[350px] xl:w-[372px] flex-col bg-[#F6F1E7] dark:bg-[#141c2c]",
                 mobileView === "list" ? "flex" : "hidden md:flex"
             )}>
                 <ListaCabecalho
@@ -2211,432 +2289,112 @@ export function ConversasLayout() {
 
             {/* =================== CENTER: CHAT =================== */}
             <div className={cn(
-                "flex-1 flex-col min-w-0 bg-background overflow-x-hidden bento-enter [animation-delay:150ms]",
+                "@container/chat relative min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#1e2536] md:my-3 md:mr-3 md:rounded-[26px]",
                 mobileView === "chat" ? "flex" : "hidden md:flex"
             )}>
                 {!selectedTelefone ? (
-                    // Empty state
-                    <div className="flex-1 flex flex-col items-center justify-center text-center px-8">
-                        <div className="w-16 h-16 rounded-2xl bg-card flex items-center justify-center mb-4">
-                            <MessageSquare className="w-8 h-8 text-[#9B9A97] dark:text-[#64748b]" />
-                        </div>
-                        <h3 className="font-display text-lg font-semibold text-[#6366F1] dark:text-[#94a3b8]">
-                            Selecione uma conversa
-                        </h3>
-                        <p className="text-sm text-[#6366F1] dark:text-[#94a3b8] mt-1 max-w-xs">
-                            Clique em um cliente na lista à esquerda para ver o histórico de mensagens.
-                        </p>
-                    </div>
+                    <ListaVazia titulo="Escolha uma conversa" texto="As mensagens e a ficha do cliente aparecem aqui." centro />
                 ) : loadingCliente ? (
-                    <div className="flex-1 flex items-center justify-center">
-                        <Loader2 className="w-6 h-6 animate-spin text-brand-400" />
+                    <div className="flex flex-1 items-center justify-center" role="status" aria-label="Carregando a conversa">
+                        <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
                     </div>
-                ) : cliente ? (
+                ) : !cliente || !conversaPronta ? (
+                    <ListaVazia
+                        titulo="Não deu para abrir esta conversa"
+                        texto="O contato pode ter sido excluído, ou a internet falhou."
+                        acao={{ rotulo: "Tentar de novo", aoClicar: () => void loadCliente(selectedTelefone, selectedCanal) }}
+                        centro
+                    />
+                ) : (
                     <>
-                        {/* Chat Header */}
-                        <div className="px-3 md:px-5 py-3.5 border-b-2 border-border shrink-0 flex items-center justify-between bg-background/80 gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <button
-                                    onClick={() => setMobileView("list")}
-                                    className="md:hidden p-1.5 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors shrink-0"
-                                >
-                                    <ArrowLeft className="w-5 h-5" />
-                                </button>
-                                <div className="flex items-center gap-3 min-w-0">
-                                    <div className={cn(
-                                        "w-10 h-10 rounded-full shrink-0 border overflow-hidden flex items-center justify-center text-sm font-bold",
-                                        isGroupTelefone(cliente.telefone)
-                                            ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-400"
-                                            : "bg-[#E0E7FF] dark:bg-[#2d3347] border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white"
-                                    )}>
-                                        {isValidPhotoUrl(cliente.fotoUrl) ? (
-                                            <Image
-                                                src={cliente.fotoUrl}
-                                                alt={cliente.nome || "avatar"}
-                                                width={40}
-                                                height={40}
-                                                className="w-full h-full object-cover"
-                                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                                                unoptimized={cliente.fotoUrl.includes("pps.whatsapp.net")}
-                                            />
-                                        ) : isGroupTelefone(cliente.telefone) ? (
-                                            <Users className="w-5 h-5" />
-                                        ) : (
-                                            (cliente.nome || String(cliente.telefone)).charAt(0).toUpperCase()
-                                        )}
-                                    </div>
-                                    <div className="min-w-0">
-                                        <h3 className="font-display text-base font-bold text-[#191918] dark:text-white leading-tight truncate tracking-tight">
-                                            {cliente.nome || "Sem nome"}
-                                        </h3>
-                                        <p className="text-xs text-[#191918] dark:text-white font-mono font-medium tracking-wide mt-0.5">
-                                            {isGroupTelefone(cliente.telefone) ? "Grupo WhatsApp" : cliente.telefone}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
+                        <ChatCabecalho
+                            telefone={cliente.telefone}
+                            nome={cliente.nome}
+                            fotoUrl={cliente.fotoUrl}
+                            grupo={isGroupTelefone(cliente.telefone)}
+                            esperandoDesde={itemDaLista && estaAguardando(itemDaLista, isGroupTelefone(cliente.telefone)) ? itemDaLista.esperandoDesde : null}
+                            jade={cliente.iaAtiva}
+                            onJade={handleToggleIA}
+                            onVoltar={() => setMobileView("list")}
+                            onFicha={() => setMobileDetailsOpen(true)}
+                        />
 
-                            <div className="flex items-center gap-2 shrink-0">
-                                {/* Search in conversation */}
-                                <button
-                                    onClick={() => window.dispatchEvent(new Event("chat-search-open"))}
-                                    className="p-2 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors"
-                                    title="Buscar na conversa"
-                                >
-                                    <Search className="w-4 h-4" />
-                                </button>
-
-                                {/* Mobile: details button */}
-                                <button
-                                    onClick={() => setMobileDetailsOpen(true)}
-                                    title="Dados do cliente"
-                                    aria-label="Dados do cliente"
-                                    className="lg:hidden p-2 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors"
-                                >
-                                    <PanelRightOpen className="w-5 h-5" />
-                                </button>
-
-                                {/* AI Toggle */}
-                                {(
-                                    <div
-                                        className={cn(
-                                            "hidden md:flex items-center gap-3 px-3 py-2 rounded-xl border-2 transition-colors",
-                                            cliente.iaAtiva
-                                                ? "bg-emerald-500/15 border-emerald-500/50"
-                                                : "bg-orange-500/15 border-orange-500/50"
-                                        )}
-                                    >
-                                        <div className="flex items-center gap-2">
-                                            {cliente.iaAtiva ? (
-                                                <Bot className="w-4 h-4 text-emerald-400" />
-                                            ) : (
-                                                <UserRound className="w-4 h-4 text-orange-400" />
-                                            )}
-                                            <span
-                                                className={cn(
-                                                    "text-xs font-semibold",
-                                                    cliente.iaAtiva ? "text-emerald-300" : "text-orange-300"
-                                                )}
-                                            >
-                                                {cliente.iaAtiva ? "IA Ativa" : "Modo Manual"}
-                                            </span>
-                                        </div>
-                                        <Switch
-                                            checked={cliente.iaAtiva}
-                                            onCheckedChange={handleToggleIA}
-                                            className="data-[state=checked]:bg-emerald-500 data-[state=unchecked]:bg-orange-500"
-                                        />
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Toast */}
-                        {toast && (
-                            <div
-                                className={cn(
-                                    "mx-5 mt-2 px-4 py-2 rounded-lg flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-top-2",
-                                    toast.type === "success"
-                                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                        : "bg-red-500/20 text-red-300 border border-red-500/30"
-                                )}
-                            >
-                                {toast.type === "success" ? (
-                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                ) : (
-                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                )}
-                                {toast.text}
-                            </div>
-                        )}
-
-                        {/* Messages — Realtime via Supabase */}
                         <ChatWindow
                             key={cliente.telefone}
                             telefone={cliente.telefone}
                             canal={cliente.canal}
-                            leadName={cliente.nome}
-                            onReady={(fns) => {
-                                addOptimisticRef.current = fns.addOptimisticMessage;
-                                removeOptimisticRef.current = fns.removeMessageById;
-                                updateOptimisticRef.current = fns.updateMessageById;
+                            onReady={registrarChat}
+                            onReply={(msg) => {
+                                if (editandoMsg) cancelarEdicaoMensagem();
+                                setReplyTo(msg);
+                                setTimeout(() => chatInputRef.current?.focus(), 0);
                             }}
-                            onReply={(msg) => setReplyTo(msg)}
                             onRetryFailed={handleRetryFailed}
                             onEdit={cliente.canal !== "festas" ? iniciarEdicaoMensagem : undefined}
+                            onAviso={(type, text) => setToast({ type, text })}
                         />
 
-                        {/* Audio preview */}
-                        {audioAttachment && (
-                            <div className="px-5 py-3 border-t border-border/50 bg-[#F7F7F5] dark:bg-[#0f1829]/60 flex items-center gap-3">
-                                <AudioPlayer src={audioAttachment.previewUrl} variant="sent" className="flex-1" />
-                                <button
-                                    onClick={handleCancelAudio}
-                                    className="p-1.5 rounded-lg text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] transition-colors shrink-0"
-                                    title="Cancelar"
-                                >
-                                    <X className="w-4 h-4" />
-                                </button>
-                                <button
-                                    onClick={handleSendAudio}
-                                    className="flex items-center justify-center h-9 px-3 rounded-lg bg-brand-500 text-[#191918] dark:text-white text-sm font-semibold hover:bg-brand-600 transition-colors shadow shadow-brand-500/25 shrink-0 gap-1.5"
-                                >
-                                    <Send className="w-3.5 h-3.5" />
-                                    Enviar
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Attachment preview area */}
-                        {attachments.length > 0 && (
-                            <AttachmentPreview
-                                attachments={attachments}
-                                firstCaptionRef={firstCaptionRef}
-                                onRemove={(id) => setAttachments(prev => prev.filter(a => a.id !== id))}
-                                onCaptionChange={(id, caption) => setAttachments(prev =>
-                                    prev.map(a => a.id === id ? { ...a, caption } : a)
-                                )}
-                                onSend={handleSendAttachments}
-                                onEdit={(id) => { void abrirEditor(id); }}
-                            />
-                        )}
-
-                        {/* Editor de imagem — overlay sobre a tela inteira.
-                            Só monta com item local (o remote vira local em abrirEditor). */}
-                        {(() => {
-                            const alvo = attachments.find(a => a.id === editandoAnexoId);
-                            if (!alvo || alvo.kind !== "local") return null;
-                            return (
-                                <ImageEditor
-                                    key={alvo.id}
-                                    file={alvo.original ?? alvo.file}
-                                    legendaInicial={alvo.caption}
-                                    estadoInicial={alvo.edits ?? null}
-                                    onCancelar={() => setEditandoAnexoId(null)}
-                                    onSalvar={(r) => salvarEdicao(alvo.id, r)}
-                                />
-                            );
-                        })()}
-
-                        {/* Edição: faixa igual à do reply, com o texto original e o X pra cancelar */}
-                        {editandoMsg && (
-                            <div className="px-5 py-2 border-t border-border/50 bg-[#F7F7F5] dark:bg-[#0f1829]/60 flex items-center gap-2">
-                                <div className="w-1 h-8 rounded-full bg-[#6366F1] shrink-0" />
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-[11px] font-medium text-[#6366F1]">Editando mensagem</p>
-                                    <p className="text-xs text-[#6366F1] dark:text-[#94a3b8] truncate">{editandoMsg.content}</p>
-                                </div>
-                                <button
-                                    onClick={cancelarEdicaoMensagem}
-                                    title="Cancelar edição (Esc)"
-                                    className="p-1 text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors shrink-0"
-                                >
-                                    <X className="w-4 h-4" />
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Reply preview */}
-                        {replyTo && (
-
-                            <div className="px-5 py-2 border-t border-border/50 bg-[#F7F7F5] dark:bg-[#0f1829]/60 flex items-center gap-2">
-                                <div className="w-1 h-8 rounded-full bg-brand-500 shrink-0" />
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-[11px] font-medium text-brand-400">
-                                        Respondendo a {replyTo.senderName || (replyTo.senderType === "lead" || replyTo.senderType === "cliente" ? "Cliente" : "Equipe")}
-                                    </p>
-                                    <p className="text-xs text-[#6366F1] dark:text-[#94a3b8] truncate">{replyTo.content}</p>
-                                </div>
-                                <button
-                                    onClick={() => setReplyTo(null)}
-                                    className="p-1 text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors shrink-0"
-                                >
-                                    <X className="w-4 h-4" />
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Input */}
-                        <div className="px-5 py-3 border-t-2 border-border shrink-0 bg-background/80">
-                            {/* `items-end` e não `items-center`: a caixa cresce pra
-                                cima ao quebrar linha, e os botões precisam ficar
-                                colados na base junto com a última linha. Em
-                                repouso tudo tem h-10, então o visual é o mesmo. */}
-                            <div className="relative flex gap-2 items-end">
-                                {/* Menu da "/" — acima da caixa, sem roubar o foco. */}
-                                <RespostasRapidasMenu menu={menuRespostas} onGerenciar={() => setShowRespostasModal(true)} />
-                                {/* Emoji picker */}
-                                <EmojiPickerInput
-                                    onEmojiSelect={(emoji) => setChatMessage((prev) => prev + emoji)}
-                                    triggerClassName={BOTAO_RODAPE}
-                                />
-                                {/* File attachment */}
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    multiple
-                                    accept="image/*,video/*,application/pdf,.doc,.docx"
-                                    className="hidden"
-                                    onChange={handleFileSelect}
-                                />
-                                {!isRecordingAudio && (
-                                    <button
-                                        onClick={() => fileInputRef.current?.click()}
-                                        disabled={cliente.iaAtiva}
-                                        className={cn(
-                                            BOTAO_RODAPE,
-                                            attachments.length > 0 && "bg-brand-500/20 border-brand-500/50 text-brand-400"
-                                        )}
-                                        title="Anexar arquivo"
-                                    >
-                                        <Paperclip className="w-4 h-4" />
+                        <ChatCompositor
+                            key={`caixa-${cliente.telefone}`}
+                            texto={chatMessage}
+                            onTexto={setChatMessage}
+                            registrar={registrarCaixa}
+                            jade={cliente.iaAtiva}
+                            onAssumir={handleToggleIA}
+                            resposta={replyTo ? { nome: autorDa(replyTo), trecho: textoVisivel(replyTo) } : null}
+                            onCancelarResposta={() => setReplyTo(null)}
+                            editando={editandoMsg?.content ?? null}
+                            onCancelarEdicao={cancelarEdicaoMensagem}
+                            temAnexos={attachments.length > 0}
+                            temAudio={!!audioAttachment}
+                            enviando={isSendingFile}
+                            onEnviar={attachments.length > 0 ? handleSendAttachments : handleSendMessage}
+                            onArquivos={adicionarArquivos}
+                            onColar={handleChatPaste}
+                            destinoDrive={{ tipo: "chat", telefone: cliente.telefone, canal: cliente.canal ?? "alegrando" }}
+                            onDrive={anexarDoDrive}
+                            menu={menuRespostas}
+                            onGerenciarRespostas={() => setShowRespostasModal(true)}
+                            onGravado={handleAudioRecorded}
+                            onGravando={(v) => { gravandoRef.current = v; }}
+                            onErro={(text) => setToast({ type: "error", text })}
+                        >
+                            {audioAttachment && (
+                                <div className="mb-2 flex items-center gap-2 rounded-[20px] bg-[#FFE7DB] p-2.5 pl-3 dark:bg-[#5a3322]">
+                                    <AudioPlayer src={audioAttachment.previewUrl} className="min-w-0 flex-1" />
+                                    <button type="button" onClick={handleCancelAudio} aria-label="Descartar áudio" title="Descartar" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#171614] outline-none hover:bg-white/60 focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:text-white dark:hover:bg-white/10">
+                                        <X className="h-4 w-4" />
                                     </button>
-                                )}
-                                {/* Drive: cai na MESMA bandeja do clipe, como item `remote`
-                                    (o arquivo já foi republicado no R2 pelo attachDriveFile). */}
-                                {!isRecordingAudio && !cliente.iaAtiva && (
-                                    <DrivePickerButton
-                                        className={BOTAO_RODAPE}
-                                        destino={{
-                                            tipo: "chat",
-                                            telefone: cliente.telefone,
-                                            canal: cliente.canal ?? "alegrando",
-                                        }}
-                                        onError={(m) => setToast({ type: "error", text: m })}
-                                        onAttach={(a) => {
-                                            const mime = a.mimeType ?? "application/octet-stream";
-                                            setAttachments((prev) => [...prev, {
-                                                kind: "remote",
-                                                id: Date.now().toString() + Math.random().toString(36).slice(2),
-                                                caption: "",
-                                                // O bucket é público e manda CORS, então a URL do R2
-                                                // serve direto como preview — sem baixar de novo.
-                                                preview: mime.startsWith("image/") || mime.startsWith("video/")
-                                                    ? a.url : null,
-                                                path: a.path,
-                                                url: a.url,
-                                                name: a.filename,
-                                                mime,
-                                                size: a.size ?? 0,
-                                            }]);
-                                            setTimeout(() => firstCaptionRef.current?.focus(), 50);
-                                        }}
-                                    />
-                                )}
-                                <AudioRecorder
-                                    disabled={cliente.iaAtiva || !!audioAttachment}
-                                    onRecorded={handleAudioRecorded}
-                                    onRecordingChange={setIsRecordingAudio}
-                                    onError={(msg) => setToast({ type: "error", text: msg })}
+                                    <button type="button" onClick={handleSendAudio} className="flex h-10 shrink-0 items-center gap-2 rounded-[14px] bg-[#FF6B2C] px-3.5 text-[13px] font-bold text-[#171614] outline-none hover:bg-[#FF8350] focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]">
+                                        Enviar <SendHorizontal className="h-4 w-4" />
+                                    </button>
+                                </div>
+                            )}
+                            {attachments.length > 0 && (
+                                <AttachmentPreview
+                                    attachments={attachments}
+                                    firstCaptionRef={firstCaptionRef}
+                                    onRemove={(id) => setAttachments(prev => prev.filter(a => a.id !== id))}
+                                    onCaptionChange={(id, caption) => setAttachments(prev =>
+                                        prev.map(a => a.id === id ? { ...a, caption } : a)
+                                    )}
+                                    onSend={handleSendAttachments}
+                                    onEdit={(id) => { void abrirEditor(id); }}
                                 />
-                                {!isRecordingAudio && (
-                                    <>
-                                        <textarea
-                                            ref={registrarCaixa}
-                                            rows={1}
-                                            value={chatMessage}
-                                            onChange={(e) => setChatMessage(e.target.value)}
-                                            onPaste={handleChatPaste}
-                                            disabled={cliente.iaAtiva || attachments.length > 0}
-                                            placeholder={
-                                                cliente.iaAtiva
-                                                    ? "Pause a IA para enviar manualmente..."
-                                                    : editandoMsg
-                                                        ? "Edite a mensagem e pressione Enter"
-                                                    : attachments.length > 0
-                                                        ? "Adicione legenda nos arquivos acima ou clique em enviar"
-                                                        : "Digite uma mensagem..."
-                                            }
-                                            // Sem barra de rolagem visível: a
-                                            // caixa cresce até 5 linhas e, daí
-                                            // pra frente, rola pela roda do
-                                            // mouse. A barra ocupava espaço ao
-                                            // lado do botão de enviar e não
-                                            // acrescentava nada.
-                                            className="rounded-xl flex-1 min-h-10 resize-none overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border px-3 py-2 text-sm leading-6 shadow-xs outline-none transition-[color,box-shadow] disabled:cursor-not-allowed disabled:opacity-50 bg-[#EEF2FF] dark:bg-[#1e2536] border-[#A5B4FC] dark:border-[#4a5568] text-[#191918] dark:text-white placeholder:text-[#6366F1] dark:placeholder:text-[#94a3b8] focus:border-brand-500 focus:ring-[3px] focus:ring-brand-500/20"
-                                            onKeyDown={(e) => {
-                                                // Acento morto e IME: enquanto a
-                                                // composição está aberta, a tecla é
-                                                // do teclado, não nossa. Sem esta
-                                                // guarda, digitar "não" no ABNT2
-                                                // podia enviar no meio da palavra.
-                                                // `keyCode 229` cobre o Safari, que
-                                                // nem sempre popula `isComposing`.
-                                                // Vale para Enter E para o menu da
-                                                // "/", por isso vem antes de tudo.
-                                                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-
-                                                // Menu da "/" aberto: ↑/↓/Enter/Esc
-                                                // são dele. `true` = consumiu.
-                                                if (menuRespostas.onKeyDown(e)) return;
-
-                                                if (e.key === "Escape" && editandoMsg) { e.preventDefault(); cancelarEdicaoMensagem(); return; }
-                                                if (e.key !== "Enter") return;
-
-                                                // Shift+Enter: o textarea já quebra
-                                                // linha sozinho. Deixar o default
-                                                // correr preserva o desfazer nativo
-                                                // e o cursor no meio do texto.
-                                                if (e.shiftKey) return;
-
-                                                // Alt+Enter NÃO tem quebra por
-                                                // padrão — ao contrário do Shift, o
-                                                // navegador engole a tecla. Por isso
-                                                // este ramo insere na mão, e não
-                                                // basta um `return` como o de cima.
-                                                if (e.altKey) {
-                                                    e.preventDefault();
-                                                    inserirQuebraDeLinha();
-                                                    return;
-                                                }
-
-                                                if (e.ctrlKey || e.metaKey) return;
-
-                                                if (!cliente.iaAtiva && attachments.length === 0) {
-                                                    e.preventDefault();
-                                                    handleSendMessage();
-                                                }
-                                            }}
-                                        />
-                                        <button
-                                            onClick={attachments.length > 0 ? handleSendAttachments : handleSendMessage}
-                                            disabled={
-                                                isSendingMessage ||
-                                                isSendingFile ||
-                                                cliente.iaAtiva ||
-                                                (attachments.length === 0 && !chatMessage.trim())
-                                            }
-                                            className="flex items-center justify-center w-10 h-10 rounded-xl bg-brand-500 text-[#191918] dark:text-white hover:bg-brand-600 disabled:opacity-50 transition-colors shadow-lg shadow-brand-500/25 shrink-0"
-                                        >
-                                            {isSendingMessage || isSendingFile ? (
-                                                <Loader2 className="w-4 h-4 animate-spin" />
-                                            ) : (
-                                                <Send className="w-4 h-4" />
-                                            )}
-                                        </button>
-                                    </>
-                                )}
-                            </div>
-                            <p className="text-[10px] text-[#9B9A97] dark:text-[#64748b] mt-1.5 text-center">
-                                {cliente.iaAtiva
-                                    ? "IA ativa — pause para enviar mensagens manualmente"
-                                    : "Enter envia · Alt+Enter (ou Shift+Enter) quebra linha · 📎 ou Ctrl+V para anexar · / respostas rápidas"}
-                            </p>
-                        </div>
+                            )}
+                        </ChatCompositor>
                     </>
-                ) : null}
+                )}
             </div>
 
             {/* =================== RIGHT: DETAILS (desktop) =================== */}
             {/* Recolhível: o chat (flex-1) reflowa sozinho; transition na largura
                 dá o ajuste suave. Em mobile o painel continua como Sheet. */}
-            {/* Coluna fixa só a partir de `lg`, e não de `md`, por aritmética:
-                a 768px sobram 656px de conteúdo, e lista (350) + detalhes (300)
-                + bordas já somam 654 — o chat ficava com 6px, ilegível. Entre
-                768 e 1023 os detalhes continuam a um toque, pelo mesmo Sheet
-                que o mobile usa. */}
+            {/* Coluna fixa só a partir de `xl`: a 1024px, com lista, ficha e menu,
+                sobravam 270px de conversa. Abaixo disso ela abre por cima, no
+                mesmo Sheet do celular. */}
             <div className={cn(
-                "hidden lg:flex flex-col border-l-2 border-border bg-background bento-enter [animation-delay:300ms] transition-all duration-300 overflow-hidden",
+                "hidden xl:flex flex-col transition-all duration-300 overflow-hidden",
                 detailsCollapsed ? "w-[44px] min-w-[44px]" : "w-[300px] min-w-[300px]"
             )}>
                 {detailsCollapsed ? (
@@ -2673,7 +2431,7 @@ export function ConversasLayout() {
                     como "fora" e fecharia o painel com o rascunho junto. */}
                 <SheetContent
                     side="right"
-                    className="w-[320px] max-w-[90vw] bg-background border-border overflow-y-auto p-0 lg:hidden"
+                    className="w-[320px] max-w-[90vw] bg-background border-border overflow-y-auto p-0 xl:hidden"
                     onPointerDownOutside={ignorarSeForPortalDeEmail}
                     onInteractOutside={ignorarSeForPortalDeEmail}
                     onFocusOutside={ignorarSeForPortalDeEmail}
@@ -2684,6 +2442,24 @@ export function ConversasLayout() {
                     {detailPanelContent}
                 </SheetContent>
             </Sheet>
+
+            {/* Fora do painel do chat: ele é um container de largura, e dentro dele
+                `fixed` se prenderia ao painel em vez de cobrir a tela. Só monta
+                com item local (o remote vira local em abrirEditor). */}
+            {(() => {
+                const alvo = attachments.find(a => a.id === editandoAnexoId);
+                if (!alvo || alvo.kind !== "local") return null;
+                return (
+                    <ImageEditor
+                        key={alvo.id}
+                        file={alvo.original ?? alvo.file}
+                        legendaInicial={alvo.caption}
+                        estadoInicial={alvo.edits ?? null}
+                        onCancelar={() => setEditandoAnexoId(null)}
+                        onSalvar={(r) => salvarEdicao(alvo.id, r)}
+                    />
+                );
+            })()}
 
             {/* =================== NEW LEAD MODAL =================== */}
             {showNewLeadModal && (

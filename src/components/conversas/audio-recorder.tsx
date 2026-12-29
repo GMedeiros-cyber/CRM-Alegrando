@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, Trash2, Send } from "lucide-react";
+import { Mic, Trash2, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type OpusRecorder from "opus-recorder";
 
@@ -10,6 +10,8 @@ interface AudioRecorderProps {
   onRecorded: (file: File, previewUrl: string) => void;
   onRecordingChange?: (isRecording: boolean) => void;
   onError?: (message: string) => void;
+  /** Classe do botão do microfone. */
+  className?: string;
 }
 
 type Mode = "idle" | "recording";
@@ -28,7 +30,7 @@ function formatElapsed(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function AudioRecorder({ disabled, onRecorded, onRecordingChange, onError }: AudioRecorderProps) {
+export function AudioRecorder({ disabled, onRecorded, onRecordingChange, onError, className }: AudioRecorderProps) {
   const [mode, setMode] = useState<Mode>("idle");
   const [elapsed, setElapsed] = useState(0);
 
@@ -148,11 +150,11 @@ export function AudioRecorder({ disabled, onRecorded, onRecordingChange, onError
 
   if (mode === "recording") {
     return (
-      <div className="flex-1 flex items-center gap-2 h-10 px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1e2536] border border-[#A5B4FC] dark:border-[#4a5568]">
+      <div role="status" className="flex h-[52px] flex-1 items-center gap-2 px-1">
         <button
           type="button"
           onClick={cancelRecording}
-          className="flex items-center justify-center w-8 h-8 rounded-full text-[#6366F1] dark:text-[#94a3b8] hover:text-red-500 hover:bg-red-500/10 transition-colors"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-[#171614] outline-none transition-colors hover:bg-[#E6DDCD] focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347]"
           title="Cancelar gravação"
           aria-label="Cancelar gravação"
         >
@@ -163,18 +165,20 @@ export function AudioRecorder({ disabled, onRecorded, onRecordingChange, onError
             <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75 animate-ping" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
           </span>
-          <span className="text-xs font-medium text-[#191918] dark:text-white/80 tabular-nums">
+          <span className="text-[14px] font-semibold text-[#171614] dark:text-white tabular-nums">
             Gravando {formatElapsed(elapsed)}
           </span>
         </div>
         <button
           type="button"
           onClick={stopRecording}
-          className="flex items-center justify-center w-9 h-9 rounded-full bg-brand-400 hover:bg-brand-500 text-white transition-colors shrink-0"
+          className="flex h-11 shrink-0 items-center gap-2 rounded-[14px] bg-[#171614] px-4 text-[13px] font-bold text-white outline-none transition-colors hover:bg-[#2E2B27] focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] dark:bg-white dark:text-[#171614]"
           title="Finalizar gravação"
           aria-label="Finalizar gravação"
         >
-          <Send className="w-4 h-4" />
+          {/* Aqui só termina: a pessoa ouve antes de enviar. O avião dizia o contrário. */}
+          <Square className="h-3.5 w-3.5 fill-current" />
+          Parar e ouvir
         </button>
       </div>
     );
@@ -185,16 +189,11 @@ export function AudioRecorder({ disabled, onRecorded, onRecordingChange, onError
       type="button"
       onClick={startRecording}
       disabled={disabled}
-      className={cn(
-        "flex items-center justify-center w-10 h-10 rounded-xl transition-colors shrink-0 border",
-        "hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] border-[#C7D2FE] dark:border-[#3d4a60]/50",
-        "text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white",
-        "disabled:opacity-30 disabled:cursor-not-allowed"
-      )}
+      className={cn("flex h-10 w-10 shrink-0 items-center justify-center", className)}
       title="Gravar áudio"
       aria-label="Gravar áudio"
     >
-      <Mic className="w-4 h-4" />
+      <Mic className="h-[18px] w-[18px]" />
     </button>
   );
 }

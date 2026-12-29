@@ -56,11 +56,14 @@ export function useRespostasRapidasMenu(opts: {
         return () => { vivo = false; };
     }, [aberto, respostas]);
 
-    const query = aberto ? texto.slice(1) : "";
+    // Aberto pelo botão, com texto na caixa, não há filtro: lista tudo.
+    const query = aberto && texto.startsWith("/") ? texto.slice(1) : "";
     const itens = useMemo(() => (aberto ? filtrarRespostas(respostas ?? [], query) : []), [aberto, respostas, query]);
     const indiceValido = Math.min(indice, Math.max(itens.length - 1, 0));
 
     const fechar = useCallback(() => { setAberto(false); setDispensado(true); }, []);
+    /** Botão do rodapé: abre sem precisar da "/" e sem mexer no que foi digitado. */
+    const alternar = useCallback(() => { setAberto((v) => !v); setIndice(0); }, []);
     const inserir = useCallback((r: RespostaRapida) => {
         setAberto(false);
         onInserir(aplicarPlaceholders(r.conteudo, valores));
@@ -81,7 +84,7 @@ export function useRespostasRapidasMenu(opts: {
         return false;
     }, [aberto, itens, indiceValido, fechar, inserir]);
 
-    return { aberto, query, itens, indice: indiceValido, setIndice, carregando: aberto && respostas === null, inserir, fechar, onKeyDown, recarregar };
+    return { aberto, query, itens, indice: indiceValido, setIndice, carregando: aberto && respostas === null, inserir, fechar, alternar, onKeyDown, recarregar };
 }
 
 export type RespostasRapidasMenuState = ReturnType<typeof useRespostasRapidasMenu>;
@@ -113,14 +116,14 @@ export function RespostasRapidasMenu({ menu, onGerenciar }: {
             aria-label="Respostas rápidas"
             // Largura própria, ancorada à esquerda: com 8 títulos curtos, ocupar o
             // chat inteiro engolia a conversa atrás. `mb-3` é o respiro até a caixa.
-            className="absolute bottom-full left-0 mb-3 z-30 w-[460px] max-w-full rounded-xl border-2 border-[#C7D2FE] dark:border-[#3d4a60] bg-[#F7F7F5] dark:bg-[#0f1829] shadow-2xl shadow-black/20 overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-150"
+            className="absolute bottom-full left-0 mb-3 z-30 w-[460px] max-w-full rounded-[22px] border border-[#E6DDCD] dark:border-[#3d4a60] bg-white dark:bg-[#1e2536] shadow-xl shadow-black/10 overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-150"
         >
-            <div className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#6366F1] dark:text-[#94a3b8] border-b border-[#C7D2FE] dark:border-[#3d4a60]">
+            <div className="flex items-center gap-1.5 px-4 py-2.5 text-[12.5px] font-semibold text-[#676057] dark:text-[#94a3b8] border-b border-[#E6DDCD] dark:border-[#3d4a60]">
                 <Zap className="w-3 h-3" />
                 Respostas rápidas
-                {menu.query && <span className="normal-case tracking-normal font-normal">· filtro “{menu.query}”</span>}
-                <span className="ml-auto normal-case tracking-normal font-normal">
-                    {menu.itens.length > ITENS_VISIVEIS ? `${menu.itens.length} — role para ver todas` : `${menu.itens.length}`}
+                {menu.query && <span className="font-normal">com “{menu.query}”</span>}
+                <span className="ml-auto font-normal">
+                    {menu.itens.length > ITENS_VISIVEIS ? `${menu.itens.length}, role para ver todas` : `${menu.itens.length}`}
                 </span>
             </div>
 
@@ -128,11 +131,11 @@ export function RespostasRapidasMenu({ menu, onGerenciar }: {
                 nunca cai no meio de uma frase (lia como quebrado, não como "rola"). */}
             <ul ref={listaRef} className="overflow-y-auto py-1" style={{ maxHeight: ITENS_VISIVEIS * ALTURA_ITEM + 8 }}>
                 {menu.carregando && (
-                    <li className="px-3 py-2 text-xs text-[#6366F1] dark:text-[#94a3b8]">Carregando…</li>
+                    <li className="px-4 py-2 text-[13px] text-[#676057] dark:text-[#94a3b8]">Carregando…</li>
                 )}
                 {!menu.carregando && menu.itens.length === 0 && (
-                    <li className="px-3 py-2 text-xs text-[#6366F1] dark:text-[#94a3b8]">
-                        Nenhuma resposta para “/{menu.query}”.
+                    <li className="px-4 py-2 text-[13px] text-[#676057] dark:text-[#94a3b8]">
+                        {menu.query ? <>Nenhuma resposta para “/{menu.query}”.</> : "Nenhuma resposta cadastrada ainda."}
                     </li>
                 )}
                 {menu.itens.map((r, i) => (
@@ -146,15 +149,15 @@ export function RespostasRapidasMenu({ menu, onGerenciar }: {
                             onMouseEnter={() => menu.setIndice(i)}
                             style={{ height: ALTURA_ITEM }}
                             className={cn(
-                                "w-full text-left px-3 flex flex-col justify-center gap-0.5 transition-colors",
-                                i === menu.indice ? "bg-brand-500/15" : "hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536]",
+                                "w-full text-left px-4 flex flex-col justify-center gap-0.5 transition-colors",
+                                i === menu.indice ? "bg-[#F6F1E7] dark:bg-[#2d3347]" : "",
                             )}
                         >
                             <span className="flex items-center gap-2 text-sm">
-                                <span className="font-mono text-[11px] text-brand-500 dark:text-brand-400 shrink-0">{r.atalho}</span>
-                                <span className="font-medium text-[#191918] dark:text-white truncate">{r.titulo}</span>
+                                <span className="text-[12.5px] font-bold text-[#B23C0C] dark:text-[#FF9A6E] shrink-0">{r.atalho}</span>
+                                <span className="font-semibold text-[#171614] dark:text-white truncate">{r.titulo}</span>
                             </span>
-                            <span className="text-[11px] text-[#6366F1] dark:text-[#94a3b8] line-clamp-1">{r.conteudo}</span>
+                            <span className="text-[12.5px] text-[#676057] dark:text-[#94a3b8] line-clamp-1">{r.conteudo}</span>
                         </button>
                     </li>
                 ))}
@@ -163,9 +166,9 @@ export function RespostasRapidasMenu({ menu, onGerenciar }: {
             <button
                 type="button"
                 onMouseDown={(e) => { e.preventDefault(); menu.fechar(); onGerenciar(); }}
-                className="w-full flex items-center gap-1.5 px-3 py-2 text-[11px] font-semibold text-brand-500 dark:text-brand-400 border-t border-[#C7D2FE] dark:border-[#3d4a60] hover:bg-brand-500/10 transition-colors"
+                className="w-full flex items-center gap-1.5 min-h-11 px-4 py-2 text-[13px] font-bold text-[#B23C0C] dark:text-[#FF9A6E] border-t border-[#E6DDCD] dark:border-[#3d4a60] hover:bg-[#F6F1E7] dark:hover:bg-[#2d3347] transition-colors"
             >
-                <Settings2 className="w-3 h-3" />
+                <Settings2 className="w-4 h-4" />
                 Gerenciar respostas
             </button>
         </div>

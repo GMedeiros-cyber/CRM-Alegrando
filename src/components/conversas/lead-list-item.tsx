@@ -1,10 +1,10 @@
 "use client";
 
 import { memo } from "react";
-import Image from "next/image";
-import { Bot, Clock, Mail, Star, Users } from "lucide-react";
+import { Bot, Clock, Mail, Star } from "lucide-react";
 import type { ClienteListItem } from "@/lib/actions/leads";
-import { cn, isValidPhotoUrl } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { AvatarLead } from "./avatar-lead";
 import { perfilDoLead, type PerfilLead } from "@/lib/lead-profiles";
 import { estaAguardando, nomeDaEtapa, tempoDeEspera, textoDaPrevia } from "@/lib/previa-conversa";
 
@@ -14,15 +14,6 @@ const TIPO: Record<PerfilLead | "grupo", { rotulo: string; cor: string }> = {
     parceiro: { rotulo: "Parceiro", cor: "#8A7A5C" },
     grupo: { rotulo: "Grupo", cor: "#4F8F6B" },
 };
-/** Tons do avatar sem foto. Sai do telefone, então cada lead tem sempre o mesmo. */
-const TONS = ["#FFD2BC", "#F2D9A8", "#D5DEF5", "#E3D9C6", "#DDE8D2", "#CFE3D7"];
-const tomDoAvatar = (telefone: string) => TONS[Number(telefone.replace(/\D/g, "").slice(-2)) % TONS.length];
-
-function iniciais(nome: string): string {
-    const partes = nome.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter((p) => p.length > 2 || /^[A-Z]{2}$/.test(p));
-    const base = partes.length > 1 ? partes[0][0] + partes[1][0] : nome.trim().slice(0, 1);
-    return base.toUpperCase();
-}
 
 function isRecentlyCreated(createdAt: Date | null): boolean {
     if (!createdAt) return false;
@@ -120,30 +111,7 @@ const LeadListItemInner = function LeadListItem({
                         : "bg-white text-[#171614] hover:bg-[#FBF8F2] dark:bg-[#1e2536] dark:text-white dark:hover:bg-[#2d3347]",
                 )}
             >
-                <span
-                    className="flex h-[42px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full font-titulo text-[14px] font-semibold text-[#171614]"
-                    style={{ backgroundColor: isGroup ? "#CFE3D7" : tomDoAvatar(telefoneStr) }}
-                >
-                    {isValidPhotoUrl(item.fotoUrl) ? (
-                        <Image
-                            src={item.fotoUrl}
-                            alt=""
-                            width={42}
-                            height={42}
-                            className="h-full w-full object-cover"
-                            onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = "none";
-                                const fallback = e.currentTarget.parentElement;
-                                if (fallback) fallback.textContent = iniciais(nome);
-                            }}
-                            unoptimized={item.fotoUrl.includes("pps.whatsapp.net")}
-                        />
-                    ) : isGroup ? (
-                        <Users className="h-[18px] w-[18px]" />
-                    ) : (
-                        iniciais(nome)
-                    )}
-                </span>
+                <AvatarLead telefone={telefoneStr} nome={item.nome} fotoUrl={item.fotoUrl} grupo={isGroup} />
 
                 <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">

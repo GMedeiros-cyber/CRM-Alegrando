@@ -3,9 +3,9 @@
 import { useState, useRef, useEffect } from "react";
 import { Smile } from "lucide-react";
 
-const EMOJI_CATEGORIES: { label: string; emojis: string[] }[] = [
+export const EMOJI_CATEGORIES: { label: string; emojis: string[] }[] = [
     {
-        label: "Smileys",
+        label: "Rostos",
         emojis: ["😀", "😂", "🤣", "😊", "😍", "🥰", "😘", "😜", "🤔", "😎", "🥳", "😢", "😭", "😡", "🤯", "😱", "🥺", "😴", "🤗", "🙄"],
     },
     {

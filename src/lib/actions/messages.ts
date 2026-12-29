@@ -33,6 +33,9 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const MAX_VIDEO_SIZE = 16 * 1024 * 1024; // 16MB — limite confiável do WhatsApp para vídeo
 const MAX_AUDIO_SIZE = 16 * 1024 * 1024; // 16MB — limite do WhatsApp para áudio
 
+/** Já saiu para o cliente: tratar como falha faria a equipe mandar de novo. */
+const AVISO_NAO_GRAVOU = "Enviada ao cliente, mas o CRM não gravou. Não envie de novo.";
+
 const sendMessageSchema = z.object({
     telefone: z.string().min(8).max(32),
     mensagem: z.string().min(1).max(5000),
@@ -49,7 +52,7 @@ export async function sendMessage(payload: {
     sender_name: string;
     iaAtiva: boolean;
     canal?: string;
-}) {
+}): Promise<{ success: boolean; error?: string; aviso?: string }> {
     const userId = await requireAuth();
     const parsed = sendMessageSchema.parse(payload);
 
@@ -100,7 +103,7 @@ export async function sendMessage(payload: {
         const webhookUrl = process.env.N8N_WEBHOOK_URL;
         if (!webhookUrl) {
             console.error("[sendMessage] N8N_WEBHOOK_URL não configurada.");
-            return { success: false, warning: "Webhook não configurado" };
+            return { success: false, error: "Webhook não configurado" };
         }
 
         // Fire-and-forget: o n8n processa a IA (pode levar segundos) e insere a
@@ -153,6 +156,7 @@ export async function sendMessage(payload: {
         });
         if (dbErr) {
             console.error("[sendMessage] Falha ao persistir mensagem manual:", dbErr.message);
+            return { success: true, aviso: AVISO_NAO_GRAVOU };
         }
     }
 
@@ -270,7 +274,10 @@ export async function sendFileMessage(
         : file.type.startsWith("video/")
             ? "video"
             : "document";
-    const storedContent = caption.trim() ? `${publicUrl}|||${caption.trim()}` : publicUrl;
+    // Documento sem legenda guarda o nome do arquivo, como o recebido: sem isso a
+    // conversa mostrava o código do armazenamento no lugar de "Proposta.pdf".
+    const legenda = caption.trim() || (mediaType === "document" ? file.name : "");
+    const storedContent = legenda ? `${publicUrl}|||${legenda}` : publicUrl;
     const { error: dbErr } = await supabase.from("messages").insert({
         telefone: String(telefone),
         canal: isFestas ? "festas" : "alegrando",
@@ -428,7 +435,8 @@ export async function sendUploadedFileMessage(payload: {
         return { success: false, error: sendResult.error };
     }
 
-    const storedContent = caption ? `${publicUrl}|||${caption}` : publicUrl;
+    const legenda = caption || (parsed.mediaType === "document" ? parsed.fileName : "");
+    const storedContent = legenda ? `${publicUrl}|||${legenda}` : publicUrl;
     const { error: dbErr } = await supabase.from("messages").insert({
         telefone: String(parsed.telefone),
         canal,
@@ -553,7 +561,14 @@ export async function reactToMessage(payload: {
 
     const supabase = createServerSupabaseClient();
 
-    const reactions = payload.currentReactions ?? {};
+    // Parte do banco, não do que a tela tinha: a reação que o cliente acabou de
+    // mandar seria apagada por uma tela alguns segundos atrasada.
+    const { data: atual } = await supabase
+        .from("messages")
+        .select("reactions")
+        .eq("id", payload.dbMessageId)
+        .maybeSingle();
+    const reactions = (atual?.reactions as Record<string, string[]> | null) ?? payload.currentReactions ?? {};
 
     // Monta o novo estado — remove o usuário de TODOS os emojis
     const newReactions: Record<string, string[]> = {};
@@ -574,11 +589,14 @@ export async function reactToMessage(payload: {
             const result = await sendEvolutionReaction(payload.telefone, payload.zapiMessageId, payload.emoji);
             if (!result.success) {
                 console.error("[reactToMessage] Evolution reaction falhou:", result.error);
+                return { success: false, error: result.error };
             }
         } else {
             const result = await sendWhatsAppReaction(payload.telefone, payload.zapiMessageId, payload.emoji);
             if (!result.success) {
+                // Reação que o cliente não vê não pode aparecer como feita.
                 console.error("[reactToMessage] Z-API reaction falhou:", result.error);
+                return { success: false, error: result.error };
             }
         }
     }
@@ -611,7 +629,7 @@ export async function replyToMessage(payload: {
     replyToContent?: string;
     replyToSenderName?: string | null;
     canal?: string;
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ success: boolean; error?: string; aviso?: string }> {
     const userId = await requireAuth();
 
     const supabase = createServerSupabaseClient();
@@ -721,6 +739,7 @@ export async function replyToMessage(payload: {
         });
         if (dbErr) {
             console.error("[replyToMessage] DB falhou:", dbErr.message);
+            return { success: true, aviso: AVISO_NAO_GRAVOU };
         }
     }
 
@@ -848,16 +867,26 @@ export async function deleteMessage(payload: {
                     return { success: false, error: result.error };
                 }
             } else {
-                // Fire-and-forget — não bloqueia a atualização do CRM
-                deleteWhatsAppMessage(payload.telefone, payload.zapiMessageId, true)
-                    .then(r => { if (!r.success) console.error("[deleteMessage] Z-API falhou:", r.error); })
-                    .catch(err => console.error("[deleteMessage] Z-API exceção:", err));
+                // Espera a resposta: antes o CRM dizia "Mensagem apagada" mesmo
+                // quando o WhatsApp recusava, e o cliente continuava vendo.
+                const result = await deleteWhatsAppMessage(payload.telefone, payload.zapiMessageId, true);
+                if (!result.success) {
+                    console.error("[deleteMessage] Z-API falhou:", result.error);
+                    return { success: false, error: result.error };
+                }
             }
+        } else {
+            return { success: false, error: "Mensagem sem o id do WhatsApp: só dá para apagar do CRM." };
         }
 
         // Se for áudio armazenado, apaga o arquivo (fire-and-forget). Áudio novo
         // vive no R2; áudio antigo ainda pode estar no bucket `audios` do Supabase.
-        if (payload.mediaType === "audio" && payload.content) {
+        // O R2 guarda um arquivo só por conteúdo: se outra mensagem usa o mesmo
+        // áudio, apagar daqui deixaria aquela muda.
+        const { count: usos } = payload.mediaType === "audio" && payload.content
+            ? await supabase.from("messages").select("id", { count: "exact", head: true }).eq("content", payload.content)
+            : { count: null };
+        if (payload.mediaType === "audio" && payload.content && usos === 1) {
             const r2Prefix = process.env.R2_PUBLIC_URL;
             const SUPA_MARKER = "/storage/v1/object/public/audios/";
             if (r2Prefix && payload.content.startsWith(r2Prefix)) {
@@ -911,10 +940,11 @@ export async function pinMessage(payload: {
     pin: boolean;
     duration?: 1 | 2 | 3;
     canal?: string;
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ success: boolean; error?: string; aviso?: string }> {
     await requireAuth();
 
     const supabase = createServerSupabaseClient();
+    let aviso: string | undefined;
 
     if (payload.zapiMessageId) {
         const isFestas = (payload.canal ?? "alegrando") === "festas";
@@ -923,7 +953,10 @@ export async function pinMessage(payload: {
         if (!isFestas) {
             const result = await pinWhatsAppMessage(payload.telefone, payload.zapiMessageId, payload.pin, payload.duration ?? 3);
             if (!result.success) {
+                // Fixar também serve de marcador interno, então vale no CRM; mas
+                // quem fixou precisa saber que o cliente não vê.
                 console.error("[pinMessage] Z-API falhou:", result.error);
+                aviso = payload.pin ? "Fixada só no CRM: o WhatsApp não aceitou." : "Desafixada só no CRM: o WhatsApp não aceitou.";
             }
         }
     }
@@ -938,7 +971,7 @@ export async function pinMessage(payload: {
         console.error("[pinMessage] DB falhou:", error.message);
         return { success: false, error: error.message };
     }
-    return { success: true };
+    return { success: true, aviso };
 }
 
 /**

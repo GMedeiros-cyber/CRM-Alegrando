@@ -25,8 +25,8 @@ const ROTULO_MIDIA: Record<string, string> = {
     contact: "Contato",
 };
 
-/** Mídia é gravada como `url|||legenda`; a URL nunca interessa na prévia. */
-function conteudo({ texto, tipo }: UltimaMensagem): string {
+/** Mídia é gravada como `url|||legenda`; a URL nunca interessa a quem lê. */
+export function conteudo({ texto, tipo }: Pick<UltimaMensagem, "texto" | "tipo">): string {
     if (texto === "__DELETED_FOR_ALL__") return "Mensagem apagada";
     const rotulo = tipo ? ROTULO_MIDIA[tipo] : undefined;
     if (!rotulo) return texto.replace(/\s+/g, " ").trim();

@@ -8,10 +8,45 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
     const [hasMore, setHasMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const oldestCreatedAt = useRef<string | null>(null);
+    const [erro, setErro] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
+
+    /**
+     * Relê a última página e encaixa no que está na tela.
+     *
+     * O Realtime não reenvia o que passou enquanto o notebook dormia ou a rede
+     * caiu: sem isto, a conversa aberta ficava sem as mensagens até trocar de
+     * lead. Também fecha o balão de envio cujo aviso nunca chegou.
+     */
+    const sincronizar = useCallback(async () => {
+        const { data, error } = await fetchMessagePage(telefone, canal, null);
+        if (error || !data) {
+            console.warn("[messages] sincronização falhou:", error?.message);
+            return;
+        }
+        const pagina = mapRows(data).reverse();
+        const ids = new Set(pagina.map((m) => m.id));
+        const inicio = pagina[0]?.createdAt?.getTime() ?? 0;
+        setMessages((prev) => {
+            const antigas = data.length < 100 ? [] : prev.filter((m) =>
+                !ehOtimista(m) && !ids.has(m.id) && (m.createdAt?.getTime() ?? 0) < inicio);
+            // Cada mensagem gravada fecha UM balão igual a ela, nunca dois.
+            const livres = pagina.filter((m) => !prev.some((p) => p.id === m.id));
+            const pendentes = prev.filter((m) => {
+                if (!ehOtimista(m)) return false;
+                const i = m._failed ? -1 : livres.findIndex((l) => l.senderType !== "cliente" && l.content === m.content);
+                if (i === -1) return true;
+                livres.splice(i, 1);
+                return false;
+            });
+            return [...antigas, ...pagina, ...pendentes];
+        });
+    }, [telefone, canal]);
 
     useEffect(() => {
         let isMounted = true;
         setMessages([]);
+        setErro(false);
         setHasMore(false);
         oldestCreatedAt.current = null;
 
@@ -19,7 +54,11 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
             try {
                 setLoading(true);
                 const { data, error } = await fetchMessagePage(telefone, canal, null);
-                if (isMounted && !error && data) {
+                if (isMounted && error) {
+                    // Falha não é conversa vazia: a tela avisa e deixa repetir.
+                    console.error("[messages] Erro ao carregar mensagens:", error.message);
+                    setErro(true);
+                } else if (isMounted && data) {
                     if (data.length === 100) {
                         setHasMore(true);
                         oldestCreatedAt.current = data[data.length - 1].created_at as string;
@@ -30,12 +69,14 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                 }
             } catch (err) {
                 console.error("[messages] Erro ao carregar mensagens:", err);
+                if (isMounted) setErro(true);
             } finally {
                 if (isMounted) setLoading(false);
             }
         }
 
         fetchInitial();
+        let caiu = false;
 
         // Inscreve no Supabase Realtime para a tabela messages filtrado pelo telefone
         // Realtime do Supabase só permite um filtro — filtramos canal localmente.
@@ -60,18 +101,11 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                                     ? {
                                         ...m,
                                         content: updated.content as string,
-                                        // updated.reactions pode chegar como null quando o DB tem '{}'
-                        // Não usar ?? aqui — se null, significa reações removidas (usar {})
-                        reactions: (() => {
-                            const incoming = updated.reactions != null
-                                ? (updated.reactions as Record<string, string[]>)
-                                : {};
-                            const currentReactions = m.reactions ?? {};
-                            const hasLocalReactions = Object.keys(currentReactions).length > 0;
-                            const incomingIsEmpty = Object.keys(incoming).length === 0;
-                            if (hasLocalReactions && incomingIsEmpty) return currentReactions;
-                            return incoming;
-                        })(),
+                                        // Nulo = sem reações. Ausente = não mudou. Antes o vazio era
+                                        // ignorado, e a reação que o cliente tirava ficava na tela.
+                                        reactions: "reactions" in updated
+                                            ? ((updated.reactions as Record<string, string[]> | null) ?? {})
+                                            : m.reactions,
                                         pinned: updated.pinned === true,
                                         zapiMessageId: (meta?.messageId as string) ?? m.zapiMessageId,
                                         editedAt: (meta?.editedAt as string) ?? m.editedAt ?? null,
@@ -135,13 +169,14 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                             const isTeamMessage = formattedMsg.senderType === "equipe" || formattedMsg.senderType === "humano";
                             if (isTeamMessage) {
                                 const sixtySecondsAgo = Date.now() - 60000;
-                                const fiveSecondsAgo = Date.now() - 5000;
 
                                 // Evita duplicata: CRM salva direto (created_by != null) e o
                                 // webhook fromMe do ZAPI pode chegar logo depois (created_by = null).
-                                // Se já existe mensagem de equipe/humano com mesmo conteúdo nos últimos 60s, descarta.
+                                // Só é eco se UMA das duas veio do webhook (sem autor). Duas do CRM
+                                // com o mesmo texto são dois envios: "Ok" e "Ok" de novo sumia.
                                 const isDuplicate = prev.some(m => {
-                                    if (m.id.startsWith("optimistic-")) return false;
+                                    if (ehOtimista(m)) return false;
+                                    if (!m.createdBy === !formattedMsg.createdBy) return false;
                                     if (m.senderType !== formattedMsg.senderType) return false;
                                     if (m.content !== formattedMsg.content) return false;
                                     const msgTime = m.createdAt ? new Date(m.createdAt).getTime() : 0;
@@ -149,12 +184,11 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                                 });
                                 if (isDuplicate) return prev;
 
-                                base = prev.filter(m => {
-                                    if (!m.id.startsWith("optimistic-")) return true;
-                                    if (m.content !== formattedMsg.content) return true;
-                                    const ts = parseInt(m.id.replace("optimistic-", ""), 10);
-                                    return ts < fiveSecondsAgo;
-                                });
+                                // Fecha o balão mais antigo com o mesmo texto, demore quanto
+                                // demorar. O limite de 5s deixava dois balões em envio lento.
+                                const pendente = prev.findIndex((m) =>
+                                    ehOtimista(m) && !m._failed && m.content === formattedMsg.content);
+                                base = prev.filter((_, i) => i !== pendente);
                             }
 
                             const next = [...base, formattedMsg].sort((a, b) => {
@@ -167,22 +201,38 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                     }
                 }
             )
-            .subscribe();
+            .subscribe((status) => {
+                if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+                    console.warn(`[messages] Realtime da conversa ${status}.`);
+                    caiu = true;
+                } else if (status === "SUBSCRIBED" && caiu) {
+                    caiu = false;
+                    void sincronizar();
+                }
+            });
+
+        const aoVoltar = () => { if (document.visibilityState === "visible") void sincronizar(); };
+        document.addEventListener("visibilitychange", aoVoltar);
 
         return () => {
             isMounted = false;
+            document.removeEventListener("visibilitychange", aoVoltar);
             supabase.removeChannel(channel);
         };
-    }, [telefone, canal]);
+    }, [telefone, canal, tentativa, sincronizar]);
 
     const loadOlder = useCallback(async () => {
         if (!hasMore || loadingMore || !oldestCreatedAt.current) return;
         setLoadingMore(true);
         try {
             const { data, error } = await fetchMessagePage(telefone, canal, oldestCreatedAt.current);
-            if (!error && data) {
+            if (error) throw new Error(error.message);
+            if (data) {
                 const mapped = mapRows(data).reverse();
-                setMessages((prev) => [...mapped, ...prev]);
+                setMessages((prev) => {
+                    const ids = new Set(prev.map((m) => m.id));
+                    return [...mapped.filter((m) => !ids.has(m.id)), ...prev];
+                });
                 if (data.length === 100) {
                     oldestCreatedAt.current = data[data.length - 1].created_at as string;
                 } else {
@@ -219,7 +269,15 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
 
     /** Atualiza campos de uma mensagem na UI imediatamente (optimistic). */
     const updateMessageById = useCallback((id: string, updates: Partial<LeadMessage>) => {
-        setMessages((prev) => prev.map((m) => m.id === id ? { ...m, ...updates } : m));
+        setMessages((prev) => {
+            // Mídia: o balão recebe a URL final quando o envio termina, e a
+            // mensagem gravada pode já ter chegado antes. Aí ela é a que fica.
+            const jaChegou = id.startsWith("optimistic-") && updates.content && !updates._failed
+                && prev.some((m) => !ehOtimista(m) && m.senderType !== "cliente" && m.content === updates.content
+                    && Date.now() - (m.createdAt?.getTime() ?? 0) < 120_000);
+            if (jaChegou) return prev.filter((m) => m.id !== id);
+            return prev.map((m) => (m.id === id ? { ...m, ...updates } : m));
+        });
     }, []);
 
     /** Remove uma mensagem da UI imediatamente (optimistic). */
@@ -227,8 +285,12 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
         setMessages((prev) => prev.filter((m) => m.id !== id));
     }, []);
 
-    return { messages, loading, hasMore, loadingMore, loadOlder, addOptimisticMessage, updateMessageById, removeMessageById };
+    const recarregar = useCallback(() => setTentativa((n) => n + 1), []);
+
+    return { messages, loading, erro, recarregar, sincronizar, hasMore, loadingMore, loadOlder, addOptimisticMessage, updateMessageById, removeMessageById };
 }
+
+const ehOtimista = (m: LeadMessage) => m.id.startsWith("optimistic-");
 
 /**
  * Mapeia uma linha do banco para LeadMessage.

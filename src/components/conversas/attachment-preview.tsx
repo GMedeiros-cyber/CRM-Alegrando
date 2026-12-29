@@ -65,16 +65,17 @@ const AttachmentPreviewInner = function AttachmentPreview({
     onEdit,
 }: AttachmentPreviewProps) {
     return (
-        <div className="px-5 py-3 border-t border-border/50 bg-[#F7F7F5] dark:bg-[#0f1829]/80">
-            <div className="flex gap-3 overflow-x-auto pb-2">
+        <div className="mb-2 rounded-[20px] bg-[#F6F1E7] p-3 dark:bg-[#0f1829]">
+            <div className="flex gap-2 overflow-x-auto pb-1">
                 {attachments.map((att, idx) => (
                     <div key={att.id}
-                        className="group/att relative shrink-0 w-52 rounded-xl border border-[#C7D2FE] dark:border-[#3d4a60] bg-[#EEF2FF] dark:bg-[#1e2536]/80 overflow-hidden flex flex-col">
+                        className="group/att relative shrink-0 w-52 rounded-[16px] bg-white dark:bg-[#1e2536] overflow-hidden flex flex-col">
                         <button
                             onClick={() => onRemove(att.id)}
-                            title="Remover"
-                            className="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full bg-[#191918]/30 text-[#191918] dark:text-white flex items-center justify-center hover:bg-black/80 transition-colors">
-                            <X className="w-3 h-3" />
+                            title="Tirar"
+                            aria-label={`Tirar ${nomeDe(att)}`}
+                            className="absolute top-1.5 right-1.5 z-10 w-8 h-8 rounded-lg bg-[#171614]/60 text-white flex items-center justify-center outline-none hover:bg-[#171614] focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] transition-colors">
+                            <X className="w-4 h-4" />
                         </button>
 
                         {/* Lápis: visível por padrão no mobile, onde hover não existe.
@@ -99,9 +100,9 @@ const AttachmentPreviewInner = function AttachmentPreview({
                             <video src={att.preview} muted
                                 className="w-full h-28 object-cover" />
                         ) : (
-                            <div className="w-full h-28 flex flex-col items-center justify-center gap-1 bg-[#F7F7F5] dark:bg-[#0f1829]/60">
-                                <FileText className="w-8 h-8 text-brand-400" />
-                                <p className="text-[10px] text-[#6366F1] dark:text-[#94a3b8] px-2 text-center truncate w-full">{nomeDe(att)}</p>
+                            <div className="w-full h-28 flex flex-col items-center justify-center gap-1.5 bg-[#EFE8DB] dark:bg-[#2d3347]">
+                                <FileText className="w-7 h-7 text-[#171614] dark:text-white" />
+                                <p className="text-[12px] font-semibold text-[#171614] dark:text-white px-3 text-center truncate w-full">{nomeDe(att)}</p>
                             </div>
                         )}
                         <textarea
@@ -120,13 +121,14 @@ const AttachmentPreviewInner = function AttachmentPreview({
                                     onSend();
                                 }
                             }}
-                            placeholder="Adicionar legenda... (Enter para enviar)"
-                            className="w-full px-2 py-1.5 text-xs bg-transparent text-[#37352F] dark:text-[#cbd5e1] placeholder:text-[#6366F1] dark:text-[#94a3b8] outline-none border-t border-[#C7D2FE] dark:border-[#3d4a60]/50 resize-none leading-relaxed" />
+                            placeholder="Legenda"
+                            aria-label={`Legenda de ${nomeDe(att)}`}
+                            className="w-full px-3 py-2 text-[13px] bg-transparent text-[#171614] dark:text-white placeholder:text-[#676057] dark:placeholder:text-[#94a3b8] outline-none resize-none leading-relaxed [@media(hover:none)]:text-[16px]" />
                     </div>
                 ))}
             </div>
-            <p className="text-[10px] text-[#6366F1] dark:text-[#94a3b8] mt-1">
-                {attachments.length} arquivo{attachments.length !== 1 ? "s" : ""} — Enter na legenda ou clique em enviar
+            <p className="text-[12px] text-[#676057] dark:text-[#94a3b8] mt-1 px-1">
+                {attachments.length} arquivo{attachments.length !== 1 ? "s" : ""}, Enter na legenda também envia
             </p>
         </div>
     );
