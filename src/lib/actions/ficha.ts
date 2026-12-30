@@ -2,6 +2,7 @@
 
 import { getClienteByTelefone, getPasseiosHistorico, type ClienteDetail, type PasseioHistorico } from "./leads";
 import { getKanbanColumns, getLeadTasks, type KanbanColumn } from "./kanban";
+import type { TaskItem } from "@/lib/ficha";
 
 /**
  * Tudo que a conversa aberta precisa do banco, numa ida só.
@@ -11,7 +12,7 @@ import { getKanbanColumns, getLeadTasks, type KanbanColumn } from "./kanban";
  */
 export async function abrirFicha(telefone: string, canal: string): Promise<{
     cliente: ClienteDetail | null;
-    tarefas: { id: string; text: string; done: boolean }[];
+    tarefas: TaskItem[];
     passeios: PasseioHistorico[];
     colunas: KanbanColumn[];
 }> {

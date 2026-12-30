@@ -7,7 +7,8 @@ import { FOLLOWUP_TOLERANCIA_DIAS } from "@/lib/followup-regra";
  * preservar quando o servidor responde e o que mostrar em "Passeio".
  */
 
-export type TaskItem = { id: string; text: string; done: boolean };
+/** `prazo` é um dia (AAAA-MM-DD), sem hora. */
+export type TaskItem = { id: string; text: string; done: boolean; prazo: string | null };
 
 export type FormState = {
     nome: string;
@@ -103,7 +104,7 @@ export function juntarComServidor(tela: FormState, salvo: FormState, servidor: F
 }
 
 /** Passeio em destaque: o próximo a acontecer. Sem nenhum à frente, o mais recente; sem data, o primeiro. */
-export function contratoEmDestaque(contratos: Contrato[], hoje: string): Contrato | null {
+export function contratoEmDestaque<T extends Pick<Contrato, "dataPasseio">>(contratos: T[], hoje: string): T | null {
     const comData = contratos.filter((c) => c.dataPasseio).sort((a, b) => a.dataPasseio!.localeCompare(b.dataPasseio!));
     return comData.find((c) => c.dataPasseio! >= hoje) ?? comData.at(-1) ?? contratos[0] ?? null;
 }

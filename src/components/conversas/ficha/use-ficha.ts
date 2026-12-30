@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClienteDetail, PasseioHistorico } from "@/lib/actions/leads";
 import { addPasseioHistorico, clearClienteMessages, deletePasseioHistorico, sendManualFollowup, sendPosPasseio, updateCliente } from "@/lib/actions/leads";
-import { addLeadTask, deleteLeadTask, toggleLeadTask } from "@/lib/actions/kanban";
+import { addLeadTask, deleteLeadTask, mudarPrazo, toggleLeadTask } from "@/lib/actions/kanban";
 import { deleteAgendamento, type AgendamentoEvent } from "@/lib/actions/agenda";
 import { camposMudados, FORM_VAZIO, formDe, juntarComServidor, linkCompleto, paraGravar, type CampoEditavel, type CamposGravados, type FormState, type TaskItem } from "@/lib/ficha";
 import type { Aviso } from "./partes";
@@ -149,16 +149,16 @@ export function useFicha({ onAviso, onGravado, onMudou }: {
         return ok;
     }
 
-    async function criarTarefa(texto: string): Promise<boolean> {
+    async function criarTarefa(texto: string, prazo: string | null = null): Promise<boolean> {
         const alvo = chaveRef.current;
         if (!alvo) return false;
         const temp = `temp-${Date.now()}`;
         let criada: TaskItem | null = null;
         const ok = await mexer<TaskItem>("tarefas", setTarefas,
-            (x) => [...x, { id: temp, text: texto, done: false }],
+            (x) => [...x, { id: temp, text: texto, done: false, prazo }],
             (x) => x.filter((t) => t.id !== temp),
             // parseInt como na leitura: código de grupo não é um número inteiro.
-            async () => (criada = await addLeadTask(parseInt(alvo.telefone, 10), texto)) !== null,
+            async () => (criada = await addLeadTask(parseInt(alvo.telefone, 10), texto, prazo)) !== null,
             `A tarefa não foi criada. ${SEM_REDE}`);
         if (criada && chaveRef.current === alvo) setTarefas((x) => x.map((t) => (t.id === temp ? criada! : t)));
         return ok;
@@ -168,6 +168,12 @@ export function useFicha({ onAviso, onGravado, onMudou }: {
         const feita = !!tarefas.find((t) => t.id === id)?.done;
         const por_ = (v: boolean) => (x: TaskItem[]) => x.map((t) => (t.id === id ? { ...t, done: v } : t));
         return mexer<TaskItem>("tarefas", setTarefas, por_(!feita), por_(feita), async () => (await toggleLeadTask(id, !feita)).success, `A tarefa não foi marcada. ${SEM_REDE}`);
+    };
+
+    const prazoDaTarefa = (id: string, prazo: string | null) => {
+        const antes = tarefas.find((t) => t.id === id)?.prazo ?? null;
+        const por_ = (v: string | null) => (x: TaskItem[]) => x.map((t) => (t.id === id ? { ...t, prazo: v } : t));
+        return mexer<TaskItem>("tarefas", setTarefas, por_(prazo), por_(antes), async () => (await mudarPrazo(id, prazo)).success, `O prazo não foi salvo. ${SEM_REDE}`);
     };
 
     const apagarTarefa = (id: string) => {
@@ -265,7 +271,7 @@ export function useFicha({ onAviso, onGravado, onMudou }: {
     return {
         form, gravacao, tarefas, passeios, agenda,
         mudar, gravar, receber, receberAgenda, largar, gravarSolto,
-        criarTarefa, marcarTarefa, apagarTarefa, apagarAgendamento,
+        criarTarefa, marcarTarefa, prazoDaTarefa, apagarTarefa, apagarAgendamento,
         registrarPasseio, apagarPasseio, enviarFollowup, enviarFotos, recomecarFotos, limparConversa,
     };
 }

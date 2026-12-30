@@ -111,7 +111,7 @@ export function Ficha({ cliente, grupo, ficha, colunas, todasAsTags, tags, carre
                 onAdicionar={festas ? undefined : () => focar("email")}
             />
         ),
-        tarefas: <AbaTarefas tarefas={ficha.tarefas} onCriar={ficha.criarTarefa} onMarcar={(id) => void ficha.marcarTarefa(id)} onApagar={(id) => void ficha.apagarTarefa(id)} />,
+        tarefas: <AbaTarefas tarefas={ficha.tarefas} onCriar={ficha.criarTarefa} onMarcar={(id) => void ficha.marcarTarefa(id)} onPrazo={(id, p) => void ficha.prazoDaTarefa(id, p)} onApagar={(id) => void ficha.apagarTarefa(id)} />,
     };
 
     return (

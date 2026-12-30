@@ -58,5 +58,9 @@ await conferir("prévias das conversas", async () => {
     const p = await chamar("previas_das_conversas", { p_canal: "alegrando", p_telefones: telefones.slice(0, 10) });
     return p.length ? faltam(p[0], ["telefone", "texto", "tipo", "remetente", "remetente_nome", "esperando_desde", "etapa"]) : "não voltou nenhuma";
 });
+await conferir("quadro do Kanban", async () => {
+    const q = await chamar("quadro_kanban", { p_canal: "alegrando" });
+    return q.length ? faltam(q[0], ["id", "telefone", "kanban_column_id", "etapa_desde", "atendente_id", "ultima", "esperando_desde", "labels", "contratos", "tarefas"]) : "não voltou nenhum lead";
+});
 await conferir("números do painel", async () => faltam(await chamar("get_dashboard_stats", {}), ["leads_total", "ia_ativa", "ia_manual"]));
 process.exit(falhas ? 1 : 0);

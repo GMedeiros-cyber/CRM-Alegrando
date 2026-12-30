@@ -114,6 +114,51 @@ for (const t of TAMANHOS) {
                 }
             });
 
+            test(`kanban, ficha e janelas, ${tema === "light" ? "claro" : "escuro"}`, async ({ page }) => {
+                test.setTimeout(180_000);
+                await usarTema(page, tema);
+                await mundo.inserir("users", { name: "Jessica Lima de Albuquerque", clerk_id: "u2", email: "j@x.com", avatar_url: null, theme: "light" });
+                await mundo.inserir("kanban_columns", { name: "CONFIRMAÇÃO DE ADESÃO DOS RESPONSÁVEIS", position: 0.5, canal: "alegrando", fase: "vender" });
+                await mundo.inserir("contratos", { lead_id: (await mundo.lead(TEL(0)))!.id, data_passeio: "2027-06-20", destino: "Aquário Municipal com nome bem comprido", qtd_alunos: 1200, valor_total: 1108000 });
+                await mundo.inserir("lead_tasks", { telefone: Number(TEL(0)), text: "Confirmar o número de alunos com a coordenadora", done: false, prazo: "2026-01-10" });
+                await page.goto("/kanban");
+                const cartao = page.getByRole("article", { name: "Colégio Exemplo 0", exact: true });
+                await expect(cartao).toBeVisible();
+                await page.waitForTimeout(500);
+                await guardar(page, `quadro-${sufixo}`);
+                await semRolagemLateral(page);
+                // O que está dentro do cartão não vaza dele.
+                expect(await cartao.evaluate((c) => [...c.querySelectorAll<HTMLElement>("*")].filter((e) => { const r = e.getBoundingClientRect(), C = c.getBoundingClientRect(); return r.width > 1 && r.height > 1 && (r.right > C.right + 1 || r.left < C.left - 1); }).map((e) => e.outerHTML.slice(0, 80)))).toEqual([]);
+                if (t.w >= 768) await expect(page.getByRole("button", { name: /^Opções de Confirmação de adesão/ })).toBeVisible();
+                const janela = async (nome: string) => {
+                    await expect(page.locator("[data-slot=dialog-content]")).toBeVisible();
+                    await page.waitForTimeout(400);
+                    expect(await problemas(page, "[data-slot=dialog-content]"), nome).toEqual([]);
+                    await guardar(page, `quadro-${nome}-${sufixo}`);
+                    await page.keyboard.press("Escape");
+                    await expect(page.locator("[data-slot=dialog-content]")).toHaveCount(0);
+                };
+                await page.getByRole("button", { name: "Nova etapa" }).click();
+                await janela("etapa");
+                await page.getByRole("button", { name: /Definir próximo passo/ }).first().click();
+                await janela("passo");
+                if (t.w < 768) {
+                    await cartao.getByRole("button", { name: /^Mover/ }).click();
+                    await janela("mover");
+                }
+                await cartao.getByRole("button", { name: /^Abrir/ }).click({ position: { x: 90, y: 16 } });
+                await expect(page.getByRole("region", { name: "Passeio em destaque" })).toBeVisible();
+                await page.waitForTimeout(500);
+                expect(await problemas(page, t.w < 1280 ? "[data-slot=sheet-content]" : "aside[aria-label='Ficha do lead']"), "ficha").toEqual([]);
+                await guardar(page, `quadro-ficha-${sufixo}`);
+                await semRolagemLateral(page);
+                if (t.w < 1280) await page.getByRole("button", { name: "Fechar a ficha" }).click();
+                await page.getByRole("button", { name: "Lista", exact: true }).click();
+                await page.waitForTimeout(400);
+                await guardar(page, `quadro-lista-${sufixo}`);
+                await semRolagemLateral(page);
+            });
+
             test(`conversa e janelas, ${tema === "light" ? "claro" : "escuro"}`, async ({ page }) => {
                 test.setTimeout(180_000);
                 await usarTema(page, tema);

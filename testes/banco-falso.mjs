@@ -49,6 +49,8 @@ const PADRAO = {
     messages: () => ({ sender_name: null, media_type: "text", metadata: null, reactions: {}, pinned: false, created_by: null, canal: "alegrando" }),
     "Clientes _WhatsApp": () => ({ nome: null, favorito: false, ia_ativa: true, foto_url: null, last_seen_at: null, canal: "alegrando", kanban_position: 0 }),
     contratos: () => ({ status: "rascunho" }),
+    lead_tasks: () => ({ done: false, prazo: null }),
+    kanban_columns: () => ({ slug: null, fase: null, dias_limite: 14 }),
     respostas_rapidas: () => ({ ordem: 0, ativo: true }),
     email_sends: () => ({ status: "pending", sent_at: null, error_message: null }),
 };
@@ -159,12 +161,33 @@ const RPC = {
         for (const m of c.ms) { if (!doCliente(m)) break; espera = m.created_at; }
         return { telefone: c.telefone, texto: u?.content ?? null, tipo: u?.media_type ?? null, remetente: u?.sender_type ?? null, remetente_nome: u?.sender_name ?? null, esperando_desde: espera, etapa: T.kanban_columns.find((k) => k.id === c.kanban_column_id)?.name ?? null };
     }),
+    quadro_kanban: ({ p_canal, p_fora = false }) => conversas({ p_canal }).filter((c) => !c.telefone.endsWith("-group") && !!c.fora_do_funil_em === p_fora).map((c) => {
+        const u = c.ms[0];
+        let espera = null;
+        for (const m of c.ms) { if (!doCliente(m)) break; espera = m.created_at; }
+        return {
+            id: c.id, telefone: c.telefone, nome: c.nome, foto_url: c.foto_url, ia_ativa: c.ia_ativa ?? true, created_at: c.created_at,
+            kanban_column_id: c.kanban_column_id, etapa_desde: c.etapa_desde ?? null, atendente_id: c.atendente_id ?? null, fora_em: c.fora_do_funil_em ?? null, fora_motivo: c.fora_do_funil_motivo ?? null,
+            ultima: u ? { texto: u.content, tipo: u.media_type, remetente: u.sender_type, remetente_nome: u.sender_name, em: u.created_at } : null, esperando_desde: espera, labels: c.labels,
+            contratos: ordenar(T.contratos.filter((k) => k.lead_id === c.id), "created_at.desc").map(({ destino, data_passeio, qtd_alunos, valor_total }) => ({ destino, data_passeio, qtd_alunos, valor_total })),
+            tarefas: ordenar(T.lead_tasks.filter((t) => String(t.telefone) === c.telefone), "created_at.asc").map(({ id, text, done, prazo }) => ({ id, text, done, prazo: prazo ?? null })),
+        };
+    }),
     get_dashboard_stats() {
         const l = T["Clientes _WhatsApp"];
         return { leads_total: l.length, leads_alegrando: l.length, leads_festas: 0, ia_ativa: l.filter((c) => c.ia_ativa).length, ia_manual: l.filter((c) => !c.ia_ativa).length, followups_count: 0 };
     },
     reorder_kanban_columns: ({ column_ids, new_positions }) => { column_ids.forEach((id, i) => { T.kanban_columns.find((k) => k.id === id).position = new_positions[i]; }); return null; },
     reorder_task_lists: ({ list_ids, new_positions }) => { list_ids.forEach((id, i) => { T.task_lists.find((k) => k.id === id).position = new_positions[i]; }); return null; },
+};
+
+/** O gatilho `marcar_troca_de_etapa` da migration 20261231090000. */
+const GATILHO = {
+    "Clientes _WhatsApp"(l, antes) {
+        if (l.kanban_column_id === antes.kanban_column_id) return;
+        if ((l.etapa_desde ?? null) === (antes.etapa_desde ?? null)) l.etapa_desde = agora();
+        if (l.kanban_column_id) l.fora_do_funil_em = l.fora_do_funil_motivo = null;
+    },
 };
 
 // ------------------------------------------------------------- tempo real
@@ -240,7 +263,7 @@ function rest(q, r, url, corpo) {
         r.statusCode = 201;
     } else {
         linhas = filtrar(T[nome], p);
-        if (q.method === "PATCH") linhas.forEach((l) => { Object.assign(l, json); avisar("UPDATE", nome, l); });
+        if (q.method === "PATCH") linhas.forEach((l) => { const antes = { ...l }; Object.assign(l, json); GATILHO[nome]?.(l, antes); avisar("UPDATE", nome, l); });
         if (q.method === "DELETE") apagar(nome, linhas);
     }
     const total = linhas.length;
