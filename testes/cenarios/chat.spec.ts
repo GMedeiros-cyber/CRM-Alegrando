@@ -198,6 +198,27 @@ test.describe("mensagem", () => {
     });
 });
 
+test.describe("leitura atrasada", () => {
+    test("editar e receber durante a releitura da conversa: nada volta atrás nem some", async ({ c, page }) => {
+        await c.abrir(9);
+        await c.enviar("Que lindo");
+        await expect.poll(async () => (await mundo.whatsapp("send-text")).length).toBe(1);
+        await expect(page.getByText("Enviando")).toHaveCount(0);
+        await mundo.regras({ atrasar: { em: "GET messages", ms: 4000, depois: true } });
+        await mundo.consultas();
+        // A tela relê a conversa 2,5 s depois de cada envio.
+        await expect.poll(async () => (await mundo.consultas()).includes("GET messages"), { intervals: [50] }).toBe(true);
+        await c.menu("Que lindo", "Editar");
+        await c.caixa.fill("Que lindo, adorei");
+        await c.caixa.press("Enter");
+        await mundo.inserir("messages", { telefone: NOVE, canal: "alegrando", sender_type: "cliente", sender_name: "Bia Souza", content: "cheguei no meio", metadata: { messageId: "MEIO" } });
+        await expect(c.balao("cheguei no meio")).toHaveCount(1);
+        await page.waitForTimeout(5000);
+        await expect(c.balao("Que lindo, adorei")).toHaveCount(1);
+        await expect(c.balao("cheguei no meio")).toHaveCount(1);
+    });
+});
+
 test.describe("receber", () => {
     test("a mensagem do cliente aparece na hora, sem repetir na reentrega", async ({ c }) => {
         await c.abrir(9);

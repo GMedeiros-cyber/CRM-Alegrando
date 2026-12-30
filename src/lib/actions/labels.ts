@@ -37,6 +37,12 @@ export async function listLabels(): Promise<Label[]> {
     return (data || []).map(rowToLabel);
 }
 
+/** O motivo técnico, em inglês, fica no log do servidor. */
+function recusado(onde: string, motivo: string, error: string): { ok: false; error: string } {
+    console.error(`[${onde}]`, motivo);
+    return { ok: false, error };
+}
+
 export async function createLabel(params: {
     name: string;
     color: LabelColor;
@@ -58,7 +64,7 @@ export async function createLabel(params: {
 
     if (error) {
         if (error.code === "23505") return { ok: false, error: "Já existe uma tag com esse nome" };
-        return { ok: false, error: error.message };
+        return recusado("createLabel", error.message, "A tag não foi criada. Tente de novo.");
     }
     revalidatePath("/conversas");
     return { ok: true, label: rowToLabel(data) };
@@ -87,7 +93,7 @@ export async function updateLabel(params: {
     const { error } = await supabase.from("labels").update(updates).eq("id", params.id);
     if (error) {
         if (error.code === "23505") return { ok: false, error: "Já existe uma tag com esse nome" };
-        return { ok: false, error: error.message };
+        return recusado("updateLabel", error.message, "A tag não foi salva. Tente de novo.");
     }
     revalidatePath("/conversas");
     return { ok: true };
@@ -98,7 +104,7 @@ export async function deleteLabel(id: string): Promise<{ ok: true } | { ok: fals
     const supabase = createServerSupabaseClient();
     // CASCADE em lead_labels cuida da limpeza automática
     const { error } = await supabase.from("labels").delete().eq("id", id);
-    if (error) return { ok: false, error: error.message };
+    if (error) return recusado("deleteLabel", error.message, "A tag não foi apagada. Tente de novo.");
     revalidatePath("/conversas");
     return { ok: true };
 }
@@ -135,7 +141,7 @@ export async function assignLabel(params: {
         .from("lead_labels")
         .insert({ lead_id: leadUuid, label_id: params.labelId });
     // 23505 = associação já existe, idempotente
-    if (error && error.code !== "23505") return { ok: false, error: error.message };
+    if (error && error.code !== "23505") return recusado("assignLabel", error.message, "A tag não foi marcada. Tente de novo.");
     revalidatePath("/conversas");
     return { ok: true };
 }
@@ -155,7 +161,7 @@ export async function removeLabel(params: {
         .delete()
         .eq("lead_id", leadUuid)
         .eq("label_id", params.labelId);
-    if (error) return { ok: false, error: error.message };
+    if (error) return recusado("removeLabel", error.message, "A tag não foi desmarcada. Tente de novo.");
     revalidatePath("/conversas");
     return { ok: true };
 }

@@ -189,6 +189,26 @@ function inserir(tabela, linha, { avisa = true } = {}) {
     return nova;
 }
 
+/** Chaves estrangeiras do banco real (pg_constraint, produção e teste iguais em 30/12/2026): apagar o pai apaga ou solta os filhos. */
+const FILHOS = {
+    labels: [["lead_labels", "label_id", "apaga"]],
+    "Clientes _WhatsApp": [["lead_labels", "lead_id", "apaga"], ["contratos", "lead_id", "apaga"], ["email_sends", "lead_id", "solta"], ["email_replies", "lead_id", "solta"]],
+    email_sends: [["email_replies", "email_send_id", "apaga"]],
+    kanban_columns: [["Clientes _WhatsApp", "kanban_column_id", "solta"]],
+    task_lists: [["task_cards", "list_id", "apaga"]],
+};
+function apagar(tabela, linhas) {
+    if (!linhas.length) return;
+    const ids = new Set(linhas.map((l) => l.id));
+    T[tabela] = T[tabela].filter((l) => !linhas.includes(l));
+    for (const [filha, coluna, acao] of FILHOS[tabela] ?? []) {
+        const presas = T[filha].filter((l) => ids.has(l[coluna]));
+        if (acao === "apaga") apagar(filha, presas);
+        else presas.forEach((l) => { l[coluna] = null; avisar("UPDATE", filha, l); });
+    }
+    linhas.forEach((l) => avisar("DELETE", tabela, l));
+}
+
 // ------------------------------------------------------------------ http
 const erro = (r, status, code, message, details = null) => { r.statusCode = status; r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ code, message, details, hint: null })); };
 
@@ -221,10 +241,7 @@ function rest(q, r, url, corpo) {
     } else {
         linhas = filtrar(T[nome], p);
         if (q.method === "PATCH") linhas.forEach((l) => { Object.assign(l, json); avisar("UPDATE", nome, l); });
-        if (q.method === "DELETE") {
-            T[nome] = T[nome].filter((l) => !linhas.includes(l));
-            linhas.forEach((l) => avisar("DELETE", nome, l));
-        }
+        if (q.method === "DELETE") apagar(nome, linhas);
     }
     const total = linhas.length;
     linhas = ordenar(linhas, p.get("order"));
@@ -276,7 +293,11 @@ const servidor = http.createServer((q, r) => {
         try {
             if (q.method === "OPTIONS") return r.end();
             if (via.startsWith("/_teste/")) { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify(COMANDOS[via.slice(8)](corpo.length ? JSON.parse(corpo) : {}) ?? null)); }
-            if (regras.atrasar && `${q.method} ${via.slice(9)}`.includes(regras.atrasar.em)) await new Promise((ok) => setTimeout(ok, regras.atrasar.ms));
+            if (regras.atrasar && `${q.method} ${via.slice(9)}`.includes(regras.atrasar.em)) {
+                const { ms, depois } = regras.atrasar;
+                // `depois`: lê agora e entrega tarde, como uma rede lenta. A resposta chega velha.
+                if (depois) { const fim = r.end.bind(r); r.end = (...a) => setTimeout(() => fim(...a), ms); } else await new Promise((ok) => setTimeout(ok, ms));
+            }
             if (via.startsWith("/rest/v1/")) return rest(q, r, url, corpo);
             if (via.startsWith("/zapi/") || via.startsWith("/n8n/")) {
                 const para = via.startsWith("/zapi/") ? "whatsapp" : "n8n";

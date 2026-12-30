@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase/client";
 import type { LeadMessage } from "@/lib/actions/leads";
+import { ehOtimista, juntarMensagens, type Mexidas } from "@/lib/juntar-mensagens";
 
 export function useLeadMessages(telefone: string, canal: string = "alegrando") {
     const [messages, setMessages] = useState<LeadMessage[]>([]);
@@ -10,6 +11,7 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
     const oldestCreatedAt = useRef<string | null>(null);
     const [erro, setErro] = useState(false);
     const [tentativa, setTentativa] = useState(0);
+    const mexidas = useRef<Mexidas>(new Map());
 
     /**
      * Relê a última página e encaixa no que está na tela.
@@ -19,28 +21,14 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
      * lead. Também fecha o balão de envio cujo aviso nunca chegou.
      */
     const sincronizar = useCallback(async () => {
+        const desde = Date.now();
         const { data, error } = await fetchMessagePage(telefone, canal, null);
         if (error || !data) {
             console.warn("[messages] sincronização falhou:", error?.message);
             return;
         }
         const pagina = mapRows(data).reverse();
-        const ids = new Set(pagina.map((m) => m.id));
-        const inicio = pagina[0]?.createdAt?.getTime() ?? 0;
-        setMessages((prev) => {
-            const antigas = data.length < 100 ? [] : prev.filter((m) =>
-                !ehOtimista(m) && !ids.has(m.id) && (m.createdAt?.getTime() ?? 0) < inicio);
-            // Cada mensagem gravada fecha UM balão igual a ela, nunca dois.
-            const livres = pagina.filter((m) => !prev.some((p) => p.id === m.id));
-            const pendentes = prev.filter((m) => {
-                if (!ehOtimista(m)) return false;
-                const i = m._failed ? -1 : livres.findIndex((l) => l.senderType !== "cliente" && l.content === m.content);
-                if (i === -1) return true;
-                livres.splice(i, 1);
-                return false;
-            });
-            return [...antigas, ...pagina, ...pendentes];
-        });
+        setMessages((prev) => juntarMensagens(prev, pagina, { paginaCheia: data.length === 100, mexidas: mexidas.current, desde }));
     }, [telefone, canal]);
 
     useEffect(() => {
@@ -49,8 +37,11 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
         setErro(false);
         setHasMore(false);
         oldestCreatedAt.current = null;
+        mexidas.current = new Map();
+        const mexidasDaqui = mexidas.current;
 
         async function fetchInitial() {
+            const desde = Date.now();
             try {
                 setLoading(true);
                 const { data, error } = await fetchMessagePage(telefone, canal, null);
@@ -65,7 +56,8 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                     } else {
                         setHasMore(false);
                     }
-                    setMessages(mapRows(data).reverse());
+                    // Junta, e não troca: o que chegou enquanto a conversa abria já está na tela.
+                    setMessages((prev) => juntarMensagens(prev, mapRows(data).reverse(), { paginaCheia: false, mexidas: mexidasDaqui, desde }));
                 }
             } catch (err) {
                 console.error("[messages] Erro ao carregar mensagens:", err);
@@ -95,6 +87,7 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                     if (updated.canal && updated.canal !== canal) return;
                     const meta = updated.metadata as Record<string, unknown> | null;
                     if (isMounted) {
+                        mexidasDaqui.set(updated.id as string, { em: Date.now(), por: "aviso" });
                         setMessages((prev) =>
                             prev.map((m) =>
                                 m.id === updated.id
@@ -127,6 +120,7 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                 (payload) => {
                     const deleted = payload.old;
                     if (isMounted && deleted?.id) {
+                        mexidasDaqui.set(deleted.id as string, { em: Date.now(), por: "apagada" });
                         setMessages((prev) => prev.filter((m) => m.id !== deleted.id));
                     }
                 }
@@ -160,6 +154,7 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
                     };
 
                     if (isMounted) {
+                        mexidasDaqui.set(formattedMsg.id, { em: Date.now(), por: "aviso" });
                         setMessages((prev) => {
                             if (prev.some(m => m.id === formattedMsg.id)) return prev;
 
@@ -269,6 +264,7 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
 
     /** Atualiza campos de uma mensagem na UI imediatamente (optimistic). */
     const updateMessageById = useCallback((id: string, updates: Partial<LeadMessage>) => {
+        mexidas.current.set(id, { em: Date.now(), por: "tela" });
         setMessages((prev) => {
             // Mídia: o balão recebe a URL final quando o envio termina, e a
             // mensagem gravada pode já ter chegado antes. Aí ela é a que fica.
@@ -282,6 +278,7 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
 
     /** Remove uma mensagem da UI imediatamente (optimistic). */
     const removeMessageById = useCallback((id: string) => {
+        mexidas.current.set(id, { em: Date.now(), por: "apagada" });
         setMessages((prev) => prev.filter((m) => m.id !== id));
     }, []);
 
@@ -289,8 +286,6 @@ export function useLeadMessages(telefone: string, canal: string = "alegrando") {
 
     return { messages, loading, erro, recarregar, sincronizar, hasMore, loadingMore, loadOlder, addOptimisticMessage, updateMessageById, removeMessageById };
 }
-
-const ehOtimista = (m: LeadMessage) => m.id.startsWith("optimistic-");
 
 /**
  * Mapeia uma linha do banco para LeadMessage.

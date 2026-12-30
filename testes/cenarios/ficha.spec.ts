@@ -350,12 +350,21 @@ test.describe("tarefas e tags", () => {
         await j.getByRole("button", { name: "Apagar tag ZOO" }).click();
         await mundo.regras({ quebrar: ["DELETE labels"] });
         await j.getByRole("button", { name: "Apagar a tag" }).click();
+        // O aviso prova que a recusa chegou; a tag ainda na tela, sozinha, não prova.
+        await expect(c.aviso("A tag não foi apagada")).toBeVisible();
         await expect(j.getByRole("checkbox", { name: "ZOO" })).toBeVisible();
         await mundo.regras({ quebrar: [] });
         await j.getByRole("button", { name: "Apagar a tag" }).click();
         await expect(j.getByRole("checkbox", { name: "ZOO" })).toHaveCount(0);
         expect((await mundo.tabela("labels")).map((l) => l.name)).toContain("Cliente antigo");
         expect((await mundo.tabela("labels")).map((l) => l.name)).not.toContain("ZOO");
+        // A lista continua carregando depois que uma tag em uso deixa de existir.
+        await j.getByRole("button", { name: "Apagar tag ESCOLA PARTICULAR" }).click();
+        await j.getByRole("button", { name: "Apagar a tag" }).click();
+        await expect(j.getByRole("checkbox", { name: "ESCOLA PARTICULAR" })).toHaveCount(0);
+        await page.reload();
+        await expect(c.card("Colégio Exemplo 9")).toBeVisible();
+        await expect(c.ficha.getByRole("button", { name: /^Tag ESCOLA PARTICULAR/ })).toHaveCount(0);
     });
 });
 

@@ -509,7 +509,8 @@ export function ConversasLayout() {
     useEffect(() => {
         if (toast) {
             // Erro fica mais tempo: costuma ter mais texto e pedir uma ação.
-            const t = setTimeout(() => setToast(null), toast.type === "error" ? 6000 : 2500);
+            // Só apaga o PRÓPRIO aviso: vencendo junto com a chegada do próximo, levava o novo embora.
+            const t = setTimeout(() => setToast((atual) => (atual === toast ? null : atual)), toast.type === "error" ? 6000 : 2500);
             return () => clearTimeout(t);
         }
     }, [toast]);
