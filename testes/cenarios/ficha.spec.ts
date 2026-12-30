@@ -40,7 +40,7 @@ test.describe("dados", () => {
         }
         await expect.poll(async () => (await lead(9)).diretora_aniversario).toBe("1980-05-12");
         await expect.poll(async () => (await lead(9)).diretora_cpf).toBe("1d");
-        expect(await lead(9)).toMatchObject({
+        await expect.poll(() => lead(9)).toMatchObject({
             nome: "Escola A", responsavel: "Joana", cnpj: "11.222.333/0001-44", endereco: "Rua B, 2", email: "a@a.com", instituicao_email: "i@a.com",
             instagram: "https://instagram.com/escola", facebook: "https://facebook.com/escola", linkedin: "https://linkedin.com/escola",
             coordenadora_nome: "Nome c", coordenadora_numero: "11 9000c", coordenadora_email: "c@a.com", coordenadora_cpf: "1c", coordenadora_aniversario: "1980-05-12",
@@ -220,7 +220,7 @@ test.describe("passeio", () => {
         await follow.getByLabel("Horário").fill("14:30");
         await follow.getByRole("button", { name: "Salvar prazo" }).click();
         await expect(follow.getByText(/às 14:30.*30 dias após/)).toBeVisible();
-        expect(await lead(9)).toMatchObject({ followup_dias: 30, followup_hora: "14:30" });
+        await expect.poll(() => lead(9)).toMatchObject({ followup_dias: 30, followup_hora: "14:30" });
 
         await follow.getByRole("button", { name: "Enviar agora" }).click();
         expect(await mundo.whatsapp("send-text"), "um toque só não envia").toEqual([]);
