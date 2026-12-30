@@ -292,16 +292,19 @@ test.describe("botões de vidro", () => {
         const trilho = j.getByRole("slider");
         await expect(trilho).toBeVisible();
         await page.waitForTimeout(500);
-        const arrastar = async (ate: number) => {
+        const arrastar = async (ate: number, passos = 15) => {
             const r = (await trilho.boundingBox())!; // o aviso de erro move a janela
             await page.mouse.move(r.x + 22, r.y + r.height / 2);
             await page.mouse.down();
-            await page.mouse.move(r.x + r.width * ate, r.y + r.height / 2, { steps: 15 });
+            await page.mouse.move(r.x + r.width * ate, r.y + r.height / 2, { steps: passos });
             await page.mouse.up();
         };
-        await arrastar(0.5);
-        await page.waitForTimeout(900);
-        expect((await mundo.saidas()).filter((s) => s.para === "n8n"), "soltar no meio não envia").toEqual([]);
+        // Puxão rápido também não: a biblioteca confirmava pela velocidade a partir da metade.
+        for (const [ate, passos] of [[0.5, 15], [0.6, 2], [0.8, 2]]) {
+            await arrastar(ate, passos);
+            await page.waitForTimeout(900);
+            expect((await mundo.saidas()).filter((s) => s.para === "n8n"), `soltar em ${ate * 100}% não envia`).toEqual([]);
+        }
 
         await mundo.regras({ recusar: ["email"] });
         await arrastar(1.05);

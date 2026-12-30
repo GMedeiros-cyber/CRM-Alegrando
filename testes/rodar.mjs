@@ -18,7 +18,9 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Letra do disco sempre maiúscula: aberto por `c:`, o Next trata cada arquivo
+// como dois (c: e C:) e o CRM não abre.
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..").replace(/^[a-z]:/, (d) => d.toUpperCase());
 process.chdir(RAIZ);
 const achar = createRequire(path.join(RAIZ, "package.json")).resolve;
 const bin = (pacote, nome) => { const p = achar(`${pacote}/package.json`); const b = JSON.parse(fs.readFileSync(p)).bin; return path.join(path.dirname(p), typeof b === "string" ? b : b[nome]); };

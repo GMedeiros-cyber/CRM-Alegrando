@@ -84,12 +84,6 @@ export type GlassSlideToConfirmProps = {
 
 /** The thumb is designed 80 units tall; the optics are scaled to the slider's 120-unit lens. */
 const OPTION_UNITS = 80
-/**
- * A flick confirms too: let go while the thumb still moves forward at least `speed` px per ms
- * (over the last `window` ms of the drag) and is past `from` of the way, and it confirms as if
- * dragged to the end. Slower, or short of `from`, it goes back home.
- */
-const FLICK = { speed: 0.6, from: 0.5, window: 80 }
 const OPTICS = (OPTION_UNITS * 1.35) / 120
 /** The lens swells evenly while it is held or travels, so the thumb stays round. */
 const SWELL = 0.12
@@ -332,9 +326,8 @@ export function GlassSlideToConfirm({
     let reopening = false
     let dragGoal = 0
     let grab = 0
-    /** The one pointer a drag follows (a second finger changes nothing), and where it has been lately: for a flick. */
+    /** The one pointer a drag follows (a second finger changes nothing). */
     let finger = -1
-    let trail: { x: number; t: number }[] = []
     let hold = 0
     let keyValue = 0
     let nudged = false
@@ -941,9 +934,6 @@ export function GlassSlideToConfirm({
     const onMove = (e: PointerEvent) => {
       if (input !== 'drag' || e.pointerId !== finger) return
       dragGoal = localX(e) - grab
-      const t = e.timeStamp
-      trail.push({ x: dragGoal, t })
-      while (trail.length > 2 && t - trail[0].t > FLICK.window) trail.shift()
       // The end confirms by itself, without waiting for the finger to lift: a touch that ends
       // in a system gesture or outside the window may never send its `pointerup`.
       if (dragGoal >= travel) commit()
@@ -954,10 +944,9 @@ export function GlassSlideToConfirm({
       finger = -1
       root.style.cursor = ''
       const way = clamp(dragGoal, 0, travel) / travel
-      const first = trail[0]
-      const speed = first && e.timeStamp - first.t > 0 && e.timeStamp - first.t <= FLICK.window * 2 ? (dragGoal - first.x) / (e.timeStamp - first.t) : 0
-      trail = []
-      if (e.type === 'pointerup' && (way >= live.current.threshold || (way >= FLICK.from && speed >= FLICK.speed))) commit()
+      // ALTERADO no CRM: sem o atalho do puxão rápido, que confirmava a partir da
+      // metade. Aqui confirmar é mandar e-mail a dezenas de clientes (ver README.md).
+      if (e.type === 'pointerup' && way >= live.current.threshold) commit()
       else {
         input = 'none'
         setValue(0)
@@ -980,7 +969,6 @@ export function GlassSlideToConfirm({
       finger = e.pointerId
       grab = at - x.x
       dragGoal = x.x
-      trail = [{ x: x.x, t: e.timeStamp }]
       // Keeps the slide alive when the finger leaves the track (a scripted pointer cannot be captured).
       try {
         root.setPointerCapture(e.pointerId)
@@ -1038,7 +1026,6 @@ export function GlassSlideToConfirm({
         if (live.current.disabled && !arrived && !reopening) {
           if (finger !== -1 && root.hasPointerCapture(finger)) root.releasePointerCapture(finger)
           finger = -1
-          trail = []
           root.style.cursor = ''
           input = 'none'
           setValue(0)
