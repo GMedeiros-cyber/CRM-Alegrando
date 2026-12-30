@@ -679,7 +679,10 @@ export async function getGroupParticipants(telefone: string): Promise<{
         .eq("canal", "alegrando")
         .eq("sender_type", "cliente");
 
-    if (error || !data) return [];
+    if (error) {
+        console.error("[getGroupParticipants]", error.message);
+        throw new Error("Não deu para carregar os participantes.");
+    }
 
     const map = new Map<string, { name: string | null; participantPhone: string | null; count: number }>();
     for (const m of data) {
@@ -810,11 +813,13 @@ export async function getClienteByTelefone(
 export async function toggleIaAtiva(telefone: string, iaAtiva: boolean, canal: string = "alegrando") {
     await requireAuth();
     const supabase = createServerSupabaseClient();
-    await supabase
+    const { error } = await supabase
         .from("Clientes _WhatsApp")
         .update({ ia_ativa: iaAtiva })
         .eq("telefone", telefone)
         .eq("canal", canal);
+    // Sem lançar, a tela dizia "conversa assumida" com a Jade ainda respondendo.
+    if (error) throw new Error(error.message);
 
     return { success: true, iaAtiva };
 }
@@ -923,19 +928,27 @@ export async function updateCliente(
     if (parsed.coordenadoraAniversario !== undefined) updateData.coordenadora_aniversario = parsed.coordenadoraAniversario;
     if (parsed.diretoraAniversario !== undefined) updateData.diretora_aniversario = parsed.diretoraAniversario;
 
-    await supabase
+    const { error } = await supabase
         .from("Clientes _WhatsApp")
         .update(updateData)
         .eq("telefone", telefone)
         .eq("canal", canal);
+    // Quem chama já trata: sem lançar, a ficha dizia "salvo" e o banco não tinha gravado.
+    if (error) {
+        console.error("[updateCliente]", error.message);
+        throw new Error("O banco não gravou a mudança.");
+    }
 
     return { success: true };
 }
 
+/** O cliente já recebeu; reenviar por causa do registro mandaria duas vezes. */
+const ENVIADA_SEM_REGISTRO = "A mensagem saiu, mas o CRM não conseguiu registrar. Não envie de novo.";
+
 /**
  * Envia follow-up manual para um lead específico (canal alegrando — Festas não tem follow-up).
  */
-export async function sendManualFollowup(telefone: string): Promise<{ success: boolean; type: string; error?: string }> {
+export async function sendManualFollowup(telefone: string): Promise<{ success: boolean; type: string; error?: string; aviso?: string }> {
     await requireAuth();
     const supabase = createServerSupabaseClient();
 
@@ -982,7 +995,7 @@ export async function sendManualFollowup(telefone: string): Promise<{ success: b
         return { success: false, type: tipo, error: result.error };
     }
 
-    await supabase.from("messages").insert({
+    const { error: erroMensagem } = await supabase.from("messages").insert({
         telefone: lead.telefone,
         canal: "alegrando",
         // 'equipe', como o resto: a trava de 23h do cron não enxerga 'humano'.
@@ -991,14 +1004,23 @@ export async function sendManualFollowup(telefone: string): Promise<{ success: b
         content: mensagem,
     });
 
-    await supabase
-        .from("Clientes _WhatsApp")
-        .update({
-            followup_enviado: true,
-            followup_enviado_em: new Date().toISOString(),
-        })
-        .eq("telefone", telefone)
-        .eq("canal", "alegrando");
+    // Só o follow-up conta como follow-up enviado. O pedido de avaliação (até um
+    // dia depois do passeio) marcava também, e aí o follow-up de 45 dias nunca saía.
+    const { error: erroMarca } = tipo === "followup"
+        ? await supabase
+            .from("Clientes _WhatsApp")
+            .update({
+                followup_enviado: true,
+                followup_enviado_em: new Date().toISOString(),
+            })
+            .eq("telefone", telefone)
+            .eq("canal", "alegrando")
+        : { error: null };
+
+    if (erroMensagem || erroMarca) {
+        console.error("[sendManualFollowup]", erroMensagem?.message, erroMarca?.message);
+        return { success: true, type: tipo, aviso: ENVIADA_SEM_REGISTRO };
+    }
 
     return { success: true, type: tipo };
 }
@@ -1068,10 +1090,11 @@ export async function addPasseioHistorico(
         .single();
 
     if (maisRecente) {
-        await supabase
+        const { error: erroData } = await supabase
             .from("Clientes _WhatsApp")
             .update({ ultimo_passeio: maisRecente.data_passeio })
             .eq("telefone", telefone);
+        if (erroData) console.error("[addPasseioHistorico] ultimo_passeio não atualizou:", erroData.message);
     }
 
     return {
@@ -1086,30 +1109,44 @@ export async function addPasseioHistorico(
 /**
  * Remove um passeio do histórico e recalcula ultimo_passeio.
  */
-export async function deletePasseioHistorico(id: string, telefone: string): Promise<{ success: boolean }> {
+export async function deletePasseioHistorico(id: string, telefone: string): Promise<{ success: boolean; ultimoPasseio?: string | null }> {
     await requireAuth();
     const supabase = createServerSupabaseClient();
 
-    await supabase.from("passeios_historico")
+    const { error } = await supabase.from("passeios_historico")
         .delete()
         .eq("id", id)
         .eq("telefone", telefone);
+    if (error) {
+        console.error("[deletePasseioHistorico]", error.message);
+        return { success: false };
+    }
 
     // Recalcular ultimo_passeio
-    const { data: maisRecente } = await supabase
+    const { data: maisRecente, error: erroLeitura } = await supabase
         .from("passeios_historico")
         .select("data_passeio")
         .eq("telefone", telefone)
         .order("data_passeio", { ascending: false })
         .limit(1)
         .maybeSingle();
+    // Com a leitura falhando, `maisRecente` é null e apagaria a data certa.
+    if (erroLeitura) {
+        console.error("[deletePasseioHistorico] releitura:", erroLeitura.message);
+        return { success: true };
+    }
 
-    await supabase
+    const ultimoPasseio: string | null = maisRecente?.data_passeio || null;
+    const { error: erroData } = await supabase
         .from("Clientes _WhatsApp")
-        .update({ ultimo_passeio: maisRecente?.data_passeio || null })
+        .update({ ultimo_passeio: ultimoPasseio })
         .eq("telefone", telefone);
+    if (erroData) {
+        console.error("[deletePasseioHistorico] ultimo_passeio não atualizou:", erroData.message);
+        return { success: true };
+    }
 
-    return { success: true };
+    return { success: true, ultimoPasseio };
 }
 
 /**
@@ -1118,7 +1155,7 @@ export async function deletePasseioHistorico(id: string, telefone: string): Prom
 export async function sendPosPasseio(
     leadId: string,
     link: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; aviso?: string }> {
     await requireAuth();
     const supabase = createServerSupabaseClient();
 
@@ -1126,6 +1163,8 @@ export async function sendPosPasseio(
         .from("Clientes _WhatsApp")
         .select("*")
         .eq("telefone", leadId)
+        // Mesmo telefone nos dois canais devolve duas linhas, e aí nenhum envio saía.
+        .eq("canal", "alegrando")
         .maybeSingle();
 
     if (error || !lead) {
@@ -1145,7 +1184,7 @@ export async function sendPosPasseio(
     const result = await sendWhatsAppMessage(tel, mensagem);
 
     if (result.success) {
-        await supabase.from("messages").insert({
+        const { error: erroMensagem } = await supabase.from("messages").insert({
             telefone: tel,
             canal: "alegrando",
             sender_type: "equipe", // idem: 'humano' some da trava de 23h
@@ -1153,7 +1192,7 @@ export async function sendPosPasseio(
             content: mensagem,
         });
 
-        await supabase
+        const { error: erroMarca } = await supabase
             .from("Clientes _WhatsApp")
             .update({
                 pos_passeio_enviado: true,
@@ -1162,6 +1201,10 @@ export async function sendPosPasseio(
             .eq("telefone", tel)
             .eq("canal", "alegrando");
 
+        if (erroMensagem || erroMarca) {
+            console.error("[sendPosPasseio]", erroMensagem?.message, erroMarca?.message);
+            return { success: true, aviso: ENVIADA_SEM_REGISTRO };
+        }
         return { success: true };
     }
 
@@ -1248,24 +1291,31 @@ export async function deleteCliente(
     await requireAuth();
     const supabase = createServerSupabaseClient();
 
-    try {
-        // Tasks/historico não são por canal — só deleta se for o último registro do telefone
-        const { count } = await supabase
-            .from("Clientes _WhatsApp")
-            .select("telefone", { count: "exact", head: true })
-            .eq("telefone", telefone);
+    // O Supabase devolve o erro, não lança: sem conferir cada passo, a tela dizia
+    // "excluído" com o lead ainda no banco. O lead é o último: se algo antes
+    // falhar, ele continua na lista e dá para tentar de novo.
+    const { count, error: erroContagem } = await supabase
+        .from("Clientes _WhatsApp")
+        .select("telefone", { count: "exact", head: true })
+        .eq("telefone", telefone);
+    if (erroContagem) return falhou("deleteCliente", erroContagem.message, "Não deu para excluir agora. Nada foi apagado.");
 
-        if ((count ?? 0) <= 1) {
-            await supabase.from("lead_tasks").delete().eq("telefone", telefone);
-            await supabase.from("passeios_historico").delete().eq("telefone", telefone);
-        }
-
-        await supabase.from("messages").delete().eq("telefone", telefone).eq("canal", canal);
-        await supabase.from("Clientes _WhatsApp").delete().eq("telefone", telefone).eq("canal", canal);
-        return { success: true };
-    } catch (err) {
-        return { success: false, error: String(err) };
+    // Tasks/historico não são por canal — só deleta se for o último registro do telefone
+    const passos = [
+        ...((count ?? 0) <= 1
+            ? [
+                () => supabase.from("lead_tasks").delete().eq("telefone", telefone),
+                () => supabase.from("passeios_historico").delete().eq("telefone", telefone),
+            ]
+            : []),
+        () => supabase.from("messages").delete().eq("telefone", telefone).eq("canal", canal),
+        () => supabase.from("Clientes _WhatsApp").delete().eq("telefone", telefone).eq("canal", canal),
+    ];
+    for (const passo of passos) {
+        const { error } = await passo();
+        if (error) return falhou("deleteCliente", error.message, "Não deu para excluir por completo. O lead continua na lista: tente de novo.");
     }
+    return { success: true };
 }
 
 export async function clearClienteMessages(
@@ -1275,10 +1325,12 @@ export async function clearClienteMessages(
     await requireAuth();
     const supabase = createServerSupabaseClient();
 
-    try {
-        await supabase.from("messages").delete().eq("telefone", telefone).eq("canal", canal);
-        return { success: true };
-    } catch (err) {
-        return { success: false, error: String(err) };
-    }
+    const { error } = await supabase.from("messages").delete().eq("telefone", telefone).eq("canal", canal);
+    if (error) return falhou("clearClienteMessages", error.message, "Não deu para apagar agora. As mensagens continuam aqui.");
+    return { success: true };
+}
+
+function falhou(onde: string, motivo: string, error: string): { success: false; error: string } {
+    console.error(`[${onde}]`, motivo);
+    return { success: false, error };
 }

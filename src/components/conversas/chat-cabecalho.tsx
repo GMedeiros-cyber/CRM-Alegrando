@@ -20,10 +20,12 @@ export interface ChatCabecalhoProps {
     jade: boolean;
     onJade: () => void;
     onVoltar: () => void;
+    /** A ficha já está ao lado: o botão sobra. */
+    fichaAberta: boolean;
     onFicha: () => void;
 }
 
-export function ChatCabecalho({ telefone, nome, fotoUrl, grupo, esperandoDesde, jade, onJade, onVoltar, onFicha }: ChatCabecalhoProps) {
+export function ChatCabecalho({ telefone, nome, fotoUrl, grupo, esperandoDesde, jade, onJade, onVoltar, fichaAberta, onFicha }: ChatCabecalhoProps) {
     return (
         <div className="flex shrink-0 items-center gap-2 border-b border-[#E6DDCD] px-3 py-2.5 md:gap-3 md:px-[18px] md:py-3.5 dark:border-[#3d4a60]">
             <button type="button" onClick={onVoltar} aria-label="Voltar para a lista" className={cn(BOTAO, "md:hidden")}>
@@ -53,10 +55,10 @@ export function ChatCabecalho({ telefone, nome, fotoUrl, grupo, esperandoDesde, 
             <button type="button" onClick={() => window.dispatchEvent(new Event("chat-search-open"))} aria-label="Buscar na conversa" title="Buscar na conversa" className={BOTAO}>
                 <Search className="h-[18px] w-[18px]" />
             </button>
-            <button type="button" onClick={onFicha} aria-label="Abrir a ficha" title="Ficha do cliente" className={cn("flex h-10 shrink-0 items-center justify-center rounded-[14px] bg-[#171614] px-4 text-[13px] font-bold text-white hover:bg-[#2E2B27] @max-[350px]/chat:w-10 @max-[350px]/chat:px-0 xl:hidden dark:bg-white dark:text-[#171614]", FOCO)}>
+            {!fichaAberta && <button type="button" onClick={onFicha} aria-label="Abrir a ficha" title="Ficha do cliente" className={cn("flex h-10 shrink-0 items-center justify-center rounded-[14px] bg-[#171614] px-4 text-[13px] font-bold text-white hover:bg-[#2E2B27] @max-[350px]/chat:w-10 @max-[350px]/chat:px-0 dark:bg-white dark:text-[#171614]", FOCO)}>
                 <PanelRightOpen className="h-[18px] w-[18px] @min-[350px]/chat:hidden" />
                 <span className="@max-[350px]/chat:hidden">Ficha</span>
-            </button>
+            </button>}
         </div>
     );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useTransition, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChatWindow, type ChatWindowHandles } from "./chat-window";
 import { ChatCabecalho } from "./chat-cabecalho";
@@ -18,36 +18,15 @@ import { LeadListSkeleton } from "./lead-list-skeleton";
 import { AttachmentPreview, mimeDe, nomeDe, type ChatAttachment } from "./attachment-preview";
 import { ImageEditor, type EditState } from "./image-editor";
 import { AudioPlayer } from "./audio-player";
-import { ClienteDetailPanel, INITIAL_FORM } from "./cliente-detail-panel";
-import type { FormState, TaskItem } from "./cliente-detail-panel";
-import {
-    listClientes,
-    getClienteByTelefone,
-    updateCliente,
-    toggleIaAtiva,
-    markAsRead,
-    sendManualFollowup,
-    sendPosPasseio,
-    getPasseiosHistorico,
-    addPasseioHistorico,
-    deletePasseioHistorico,
-    deleteCliente,
-    clearClienteMessages,
-    createCliente,
-    toggleFavorito,
-} from "@/lib/actions/leads";
-import type { PasseioHistorico } from "@/lib/actions/leads";
+import { Ficha } from "./ficha/ficha";
+import type { MudancasDeTag } from "./ficha/tags-janela";
+import { useFicha } from "./ficha/use-ficha";
+import { listClientes, toggleIaAtiva, markAsRead, deleteCliente, toggleFavorito } from "@/lib/actions/leads";
+import { abrirFicha } from "@/lib/actions/ficha";
 import { createSignedUploadUrl, editMessage } from "@/lib/actions/messages";
 import { enviarArquivo, enviarAudio, enviarResposta, enviarSubido, enviarTexto, subirArquivo } from "@/lib/envio-chat";
-import {
-    getKanbanColumns,
-    getLeadTasks,
-    addLeadTask,
-    toggleLeadTask,
-    deleteLeadTask,
-} from "@/lib/actions/kanban";
 import type { KanbanColumn } from "@/lib/actions/kanban";
-import { getAgendamentos, deleteAgendamento } from "@/lib/actions/agenda";
+import { getAgendamentos } from "@/lib/actions/agenda";
 import type { AgendamentoEvent } from "@/lib/actions/agenda";
 import type {
     ClienteListItem,
@@ -60,25 +39,25 @@ import {
     CheckCircle2,
     AlertCircle,
     SendHorizontal,
-    PanelRightOpen,
-    PanelRightClose,
-    X,
     Mail,
+    X,
 } from "lucide-react";
 import {
     Sheet,
     SheetContent,
+    SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { textoVisivel } from "@/lib/texto-mensagem";
 import { estaAguardando } from "@/lib/previa-conversa";
 import { supabase } from "@/lib/supabase/client";
 import { listLabels } from "@/lib/actions/labels";
-import type { Label, LabelColor } from "@/lib/types/labels";
+import type { Label, LabelColor, LeadLabel } from "@/lib/types/labels";
 import { EmailComposeModal } from "@/components/emails/email-compose-modal";
 import { listLeadsWithUnreadEmail } from "@/lib/actions/emails";
 import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
 import { CANAL_ATIVO } from "@/lib/canal";
+import { useMidia } from "@/hooks/useMidia";
 import { isGooglePickerOpen } from "@/components/emails/drive-picker-button";
 
 function mapRowToLabel(row: Record<string, unknown>): Label {
@@ -90,15 +69,6 @@ function mapRowToLabel(row: Record<string, unknown>): Label {
         updatedAt: new Date(row.updated_at as string),
     };
 }
-
-// =============================================
-// STATUS STYLES
-// =============================================
-const statusStyles: Record<string, string> = {
-    ativo: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
-    inativo: "bg-[#C7D2FE]/20 text-[#37352F] dark:text-[#cbd5e1] border-[#A5B4FC] dark:border-[#4a5568]/40",
-    novo: "bg-blue-500/20 text-blue-300 border-blue-500/40",
-};
 
 // =============================================
 // HELPERS
@@ -149,16 +119,10 @@ function ListaVazia({ titulo, texto, acao, centro }: ListaVaziaProps) {
 // =============================================
 
 const AGENDAMENTOS_TTL = 60_000; // 1 minuto
-const CLIENTE_DETAIL_TTL = 60_000; // 1 minuto — detalhes do cliente, mensagens etc.
 const CLIENTES_LIST_TTL = 30_000; // 30s — lista da sidebar (alterna entre canais)
 
-type ClienteDetailCacheEntry = {
-    data: Awaited<ReturnType<typeof getClienteByTelefone>>;
-    tasks: TaskItem[];
-    historico: PasseioHistorico[];
-    kanban: KanbanColumn[];
-    ts: number;
-};
+/** `ts` é de quando a busca saiu, não de quando voltou: ver `juntarComServidor`. */
+type ClienteDetailCacheEntry = { dados: Awaited<ReturnType<typeof abrirFicha>>; ts: number };
 
 type ClientesListCacheEntry = {
     data: ClienteListItem[];
@@ -193,17 +157,10 @@ export function ConversasLayout() {
     // entre filtros (canal/labels/search) quando o cache anterior seria errado.
     const [showFilterSkeleton, setShowFilterSkeleton] = useState(false);
     const [loadingCliente, setLoadingCliente] = useState(false);
-    const [isSavingCliente, startSavingCliente] = useTransition();
-    const [isRunningAction, startRunningAction] = useTransition();
     const [toast, setToast] = useState<{
         type: "success" | "error";
         text: string;
     } | null>(null);
-
-    // Form state
-    const [form, setForm] = useState<FormState>(INITIAL_FORM);
-
-    const [posPasseioLink, setPosPasseioLink] = useState("");
 
     // Chat
     const [chatMessage, setChatMessage] = useState("");
@@ -224,6 +181,29 @@ export function ConversasLayout() {
     // stale-while-revalidate: usa cache pra renderizar imediato e revalida em background.
     const clienteCache = useRef<Map<string, ClienteDetailCacheEntry>>(new Map());
     const clientesListCache = useRef<Map<string, ClientesListCacheEntry>>(new Map());
+    /** Muda o cliente na lista e, se for o aberto, na conversa. */
+    const mudarCliente = useCallback((telefone: string, canal: string, campos: Partial<ClienteDetail>) => {
+        setCliente((c) => (c && String(c.telefone) === telefone && c.canal === canal ? { ...c, ...campos } : c));
+        setClientesList((prev) => prev.map((c) => (String(c.telefone) === telefone && c.canal === canal
+            ? {
+                ...c,
+                ...("nome" in campos ? { nome: campos.nome ?? null } : {}),
+                ...("iaAtiva" in campos ? { iaAtiva: campos.iaAtiva! } : {}),
+                ...("kanbanColumnId" in campos ? { etapa: colunasRef.current.find((k) => k.id === campos.kanbanColumnId)?.name ?? null } : {}),
+            }
+            : c)));
+    }, []);
+    const colunasRef = useRef<KanbanColumn[]>([]);
+    const ficha = useFicha({
+        onAviso: setToast,
+        onGravado: (telefone, canal, campos) => mudarCliente(telefone, canal, campos),
+        onMudou: (telefone, canal, lista) => {
+            clienteCache.current.delete(`${telefone}|${canal}`);
+            clientesListCache.current.clear();
+            if (lista === "agenda") agendamentosCache.current = null;
+        },
+    });
+    const { receber: receberFicha, receberAgenda, largar: largarFicha } = ficha;
     // Marca uma janela curta após uma ação local optimistic em labels/lead_labels.
     // O Realtime de lead_labels ecoa de volta nossa própria escrita (Supabase
     // entrega INSERT/DELETE pra quem fez); sem isso o eco invalidaria os caches
@@ -242,15 +222,10 @@ export function ConversasLayout() {
     const [editandoMsg, setEditandoMsg] = useState<import("@/lib/actions/leads").LeadMessage | null>(null);
     const rascunhoAntesDaEdicao = useRef("");
 
-    // Tasks
-    const [tasks, setTasks] = useState<TaskItem[]>([]);
-    const [newTaskText, setNewTaskText] = useState("");
-
     // Kanban columns (para dropdown status)
     const [kanbanColumns, setKanbanColumns] = useState<KanbanColumn[]>([]);
 
     // Agendamentos
-    const [agendamentos, setAgendamentos] = useState<AgendamentoEvent[]>([]);
     const [loadingAgendamentos, setLoadingAgendamentos] = useState(false);
 
     const [sortOrder, setSortOrder] = useState<string>("recent");
@@ -382,26 +357,21 @@ export function ConversasLayout() {
     // Link de outra tela já traz a conversa: no celular caía na lista, e a pessoa
     // tinha de procurar de novo quem acabou de tocar.
     const [mobileView, setMobileView] = useState<"list" | "chat">(initialTelefone ? "chat" : "list");
-    const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
+    const larga = useMidia("(min-width: 1280px)");
+    const celular = useMidia("(max-width: 639px)");
+    // Link que aponta um campo (`?focus=`): a ficha já abre nele, em qualquer tela.
+    // Vale uma vez: reabrir a ficha depois não volta para o campo.
+    const [campoEmFoco, setCampoEmFoco] = useState(searchParams.get("focus"));
+    const [mobileDetailsOpen, setMobileDetailsOpen] = useState(!!campoEmFoco);
 
     // Painel de detalhes recolhível (desktop) — libera espaço para o chat
     const [detailsCollapsed, setDetailsCollapsed] = useState(false);
     useEffect(() => {
-        if (localStorage.getItem("crm_details_collapsed") === "1") setDetailsCollapsed(true);
+        if (localStorage.getItem("crm_details_collapsed") === "1" && !new URLSearchParams(window.location.search).has("focus")) setDetailsCollapsed(true);
     }, []);
     useEffect(() => {
         localStorage.setItem("crm_details_collapsed", detailsCollapsed ? "1" : "0");
     }, [detailsCollapsed]);
-
-    // Passeios historico
-    const [passeiosHistorico, setPaseiosHistorico] = useState<PasseioHistorico[]>([]);
-    const [addingPasseio, setAddingPasseio] = useState(false);
-    const [novoPasseioDestino, setNovoPasseioDestino] = useState("");
-    const [novoPasseioData, setNovoPasseioData] = useState("");
-
-    // Danger zone confirmations
-    const [confirmingDelete, setConfirmingDelete] = useState(false);
-    const [confirmingClearMessages, setConfirmingClearMessages] = useState(false);
 
     // New lead modal
     const [showNewLeadModal, setShowNewLeadModal] = useState(false);
@@ -1054,136 +1024,55 @@ export function ConversasLayout() {
         };
     }, []);
 
-    // Load selected cliente — com cache em memória stale-while-revalidate.
-    // Cache key = `${telefone}|${canal}`. Re-clicar mesmo cliente na sessão é
-    // instantâneo (sem spinner); cache expira em 60s e revalida em background.
     const loadCliente = useCallback(async (telefone: string, canal: string = "alegrando") => {
         const version = ++loadClienteVersionRef.current;
-        const cacheKey = `${telefone}|${canal}`;
-        const cached = clienteCache.current.get(cacheKey);
-        const hasFreshCache = cached && Date.now() - cached.ts < CLIENTE_DETAIL_TTL;
+        const chave = `${telefone}|${canal}`;
+        const vale = () => loadClienteVersionRef.current === version;
+        largarFicha(telefone, canal);
 
-        // Helper que aplica uma entry do cache aos states. Reaproveitado em
-        // cache hit (sem spinner) e fim do fetch (após revalidação).
-        const applyEntry = (entry: ClienteDetailCacheEntry, todosAgendamentos: AgendamentoEvent[]) => {
-            const { data: clienteData, tasks: tasksData, historico, kanban } = entry;
-            setPaseiosHistorico(historico);
-            if (!clienteData) return;
-            setCliente(clienteData);
-            setKanbanColumns(kanban);
-            setForm({
-                nome: clienteData.nome || "",
-                email: clienteData.email || "",
-                cpf: clienteData.cpf || "",
-                cnpj: clienteData.cnpj || "",
-                status: clienteData.status || "",
-                linkedin: clienteData.linkedin || "",
-                facebook: clienteData.facebook || "",
-                instagram: clienteData.instagram || "",
-                endereco: clienteData.endereco || "",
-                responsavel: clienteData.responsavel || "",
-                segundoNumero: clienteData.segundoNumero || "",
-                aniversariante: clienteData.aniversariante || "",
-                instituicao: clienteData.instituicao || "",
-                instituicaoEndereco: clienteData.instituicaoEndereco || "",
-                instituicaoTelefone: clienteData.instituicaoTelefone || "",
-                instituicaoEmail: clienteData.instituicaoEmail || "",
-                diretoraNome: clienteData.diretoraNome || "",
-                diretoraNumero: clienteData.diretoraNumero || "",
-                diretoraEmail: clienteData.diretoraEmail || "",
-                diretoraCpf: clienteData.diretoraCpf || "",
-                coordenadoraNome: clienteData.coordenadoraNome || "",
-                coordenadoraNumero: clienteData.coordenadoraNumero || "",
-                coordenadoraEmail: clienteData.coordenadoraEmail || "",
-                coordenadoraCpf: clienteData.coordenadoraCpf || "",
-                kanbanColumnId: clienteData.kanbanColumnId || "",
-                ultimoPasseio: clienteData.ultimoPasseio || "",
-                followupDias: clienteData.followupDias ?? 45,
-                followupHora: clienteData.followupHora || "09:00",
-                followupAtivo: clienteData.followupAtivo ?? false,
-                followupEnviado: clienteData.followupEnviado ?? false,
-                followupEnviadoEm: clienteData.followupEnviadoEm || "",
-                posPasseioAtivo: clienteData.posPasseioAtivo ?? false,
-                posPasseioEnviado: clienteData.posPasseioEnviado ?? false,
-                posPasseioEnviadoEm: clienteData.posPasseioEnviadoEm || "",
-            });
-            setPosPasseioLink("");
-            setTasks(tasksData);
-            if (clienteData.nome) {
-                const filtrados = todosAgendamentos.filter(
-                    (ev) =>
-                        ev.extendedProps.nomeEscola?.toLowerCase().trim() ===
-                        clienteData.nome!.toLowerCase().trim()
-                );
-                setAgendamentos(filtrados);
-            } else {
-                setAgendamentos([]);
-            }
+        const aplicar = ({ dados, ts }: ClienteDetailCacheEntry) => {
+            colunasRef.current = dados.colunas;
+            setKanbanColumns(dados.colunas);
+            if (!dados.cliente) return;
+            setCliente(dados.cliente);
+            receberFicha({ cliente: dados.cliente, tarefas: dados.tarefas, passeios: dados.passeios }, ts);
         };
 
-        if (hasFreshCache) {
-            // Cache fresco: renderiza imediato, sem spinner, sem flicker.
-            applyEntry(cached, agendamentosCache.current?.data ?? []);
-            setLoadingCliente(false);
-            setLoadingAgendamentos(false);
-        } else if (cached) {
-            // Cache stale: renderiza enquanto revalida em background, sem spinner.
-            applyEntry(cached, agendamentosCache.current?.data ?? []);
-            setLoadingCliente(false);
-            setLoadingAgendamentos(false);
-        } else {
-            // Sem cache: limpa states e mostra spinner (comportamento original).
-            setLoadingCliente(true);
-            setLoadingAgendamentos(true);
-            setTasks([]);
-            setAgendamentos([]);
-            setPaseiosHistorico([]);
-        }
-        setAddingPasseio(false);
+        // Já vista nesta sessão: aparece na hora e confere com o banco por trás.
+        const guardada = clienteCache.current.get(chave);
+        if (guardada) aplicar(guardada);
+        setLoadingCliente(!guardada);
+        setLoadingAgendamentos(true);
 
+        let nome: string | null = null;
         try {
-            const tel = parseInt(telefone, 10);
-
-            // Todas as chamadas em paralelo, incluindo getKanbanColumns
-            // (antes era sequencial após o resto — -1 round trip percebido).
-            const [clienteData, tasksData, todosAgendamentos, historico, kanban] = await Promise.all([
-                getClienteByTelefone(telefone, canal),
-                !isNaN(tel) ? getLeadTasks(tel) : Promise.resolve([]),
-                (() => {
-                    const ac = agendamentosCache.current;
-                    if (ac && Date.now() - ac.ts < AGENDAMENTOS_TTL) {
-                        return Promise.resolve(ac.data);
-                    }
-                    return getAgendamentos().then(data => {
-                        agendamentosCache.current = { data, ts: Date.now() };
-                        return data;
-                    });
-                })(),
-                getPasseiosHistorico(telefone),
-                getKanbanColumns(canal),
-            ]);
-
-            if (loadClienteVersionRef.current !== version) return;
-
-            const entry: ClienteDetailCacheEntry = {
-                data: clienteData,
-                tasks: tasksData,
-                historico,
-                kanban,
-                ts: Date.now(),
-            };
-            clienteCache.current.set(cacheKey, entry);
-            applyEntry(entry, todosAgendamentos);
+            const ts = Date.now();
+            const nova = { dados: await abrirFicha(telefone, canal), ts };
+            clienteCache.current.set(chave, nova);
+            if (!vale()) return;
+            aplicar(nova);
+            nome = nova.dados.cliente?.nome?.toLowerCase().trim() ?? null;
         } catch (err) {
-            setToast({ type: "error", text: `Erro ao carregar cliente: ${err}` });
+            console.error("[conversas] Erro ao abrir a conversa:", err);
+            if (vale()) setToast({ type: "error", text: "Não deu para carregar esta conversa. Confira a internet e tente de novo." });
         } finally {
             // Carga antiga não desliga o "carregando" da conversa nova.
-            if (loadClienteVersionRef.current === version) {
-                setLoadingCliente(false);
-                setLoadingAgendamentos(false);
-            }
+            if (vale()) setLoadingCliente(false);
         }
-    }, []);
+
+        // Por último, e sem segurar a conversa: o Google às vezes demora.
+        try {
+            const ts = Date.now();
+            const ac = agendamentosCache.current;
+            const todos = !nome ? [] : ac && ts - ac.ts < AGENDAMENTOS_TTL ? ac.data : await getAgendamentos();
+            if (nome && todos !== ac?.data) agendamentosCache.current = { data: todos, ts };
+            if (vale()) receberAgenda(todos.filter((ev) => ev.extendedProps.nomeEscola?.toLowerCase().trim() === nome), ts);
+        } catch (err) {
+            console.error("[conversas] Erro ao buscar a agenda:", err);
+        } finally {
+            if (vale()) setLoadingAgendamentos(false);
+        }
+    }, [largarFicha, receberFicha, receberAgenda]);
 
     /**
      * Botão voltar do navegador.
@@ -1246,7 +1135,8 @@ export function ConversasLayout() {
     useEffect(() => {
         selectedTelefoneRef.current = selectedTelefone;
         if (selectedTelefone) loadCliente(selectedTelefone, selectedCanal);
-    }, [selectedTelefone, selectedCanal, loadCliente]);
+        else largarFicha();
+    }, [selectedTelefone, selectedCanal, loadCliente, largarFicha]);
 
     // Marca como lida por qualquer caminho: clique, link com o telefone, botão
     // voltar. Antes só o clique marcava.
@@ -1259,109 +1149,17 @@ export function ConversasLayout() {
 
     // Handlers
 
-    const formatUrl = (val: string | null) => {
-        if (!val) return null;
-        const url = val.trim();
-        if (!url) return null;
-        if (!url.startsWith('http')) return `https://${url}`;
-        return url;
-    };
-
-    function handleSave() {
-        if (!selectedTelefone) return;
-
-        const linkedin = formatUrl(form.linkedin);
-        const facebook = formatUrl(form.facebook);
-        const instagram = formatUrl(form.instagram);
-
-        setForm(f => ({
-            ...f,
-            linkedin: linkedin || "",
-            facebook: facebook || "",
-            instagram: instagram || ""
-        }));
-
-        startSavingCliente(async () => {
-            try {
-                await updateCliente(selectedTelefone, {
-                    nome: form.nome || null,
-                    email: form.email || null,
-                    cpf: form.cpf || null,
-                    cnpj: form.cnpj || null,
-                    status: form.status || null,
-                    linkedin,
-                    facebook,
-                    instagram,
-                    endereco: form.endereco || null,
-                    responsavel: form.responsavel || null,
-                    segundoNumero: form.segundoNumero || null,
-                    aniversariante: form.aniversariante || null,
-                    instituicao: form.instituicao || null,
-                    instituicaoEndereco: form.instituicaoEndereco || null,
-                    instituicaoTelefone: form.instituicaoTelefone || null,
-                    instituicaoEmail: form.instituicaoEmail || null,
-                    diretoraNome: form.diretoraNome || null,
-                    diretoraNumero: form.diretoraNumero || null,
-                    diretoraEmail: form.diretoraEmail || null,
-                    diretoraCpf: form.diretoraCpf || null,
-                    coordenadoraNome: form.coordenadoraNome || null,
-                    coordenadoraNumero: form.coordenadoraNumero || null,
-                    coordenadoraEmail: form.coordenadoraEmail || null,
-                    coordenadoraCpf: form.coordenadoraCpf || null,
-                    kanbanColumnId: form.kanbanColumnId || null,
-                    ultimoPasseio: form.ultimoPasseio || null,
-                    followupDias: form.followupDias,
-                    followupHora: form.followupHora,
-                    followupAtivo: form.followupAtivo,
-                }, selectedCanal);
-                setToast({ type: "success", text: "Cliente atualizado!" });
-                // Atualiza o estado local com o nome que acabou de ser salvo,
-                // INCLUSIVE quando vira string vazia (usuário apagou). O fallback
-                // anterior `form.nome || c.nome` mantinha o nome antigo no card
-                // após o servidor ter recebido NULL — o card ficava "hardcoded".
-                const novoNome = form.nome.trim() || null;
-                setClientesList((prev) =>
-                    prev.map((c) =>
-                        String(c.telefone) === String(selectedTelefone) && c.canal === selectedCanal
-                            ? { ...c, nome: novoNome }
-                            : c
-                    )
-                );
-                // Invalida cache deste cliente — próxima visita vai re-fetch
-                // pra refletir os campos editados.
-                clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
-            } catch (err) {
-                setToast({ type: "error", text: `Erro ao salvar: ${err}` });
-            }
-        });
-    }
-
-    function handleToggleIA() {
+    async function handleToggleIA() {
         if (!selectedTelefone || !cliente) return;
-        const newVal = !cliente.iaAtiva;
-        startSavingCliente(async () => {
-            try {
-                await toggleIaAtiva(selectedTelefone, newVal, selectedCanal);
-                setCliente((prev) => (prev ? { ...prev, iaAtiva: newVal } : null));
-                setClientesList((prev) =>
-                    prev.map((c) =>
-                        String(c.telefone) === String(selectedTelefone) && c.canal === selectedCanal
-                            ? { ...c, iaAtiva: newVal }
-                            : c
-                    )
-                );
-                // Invalida cache deste cliente — flag ia_ativa mudou.
-                clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
-                setToast({
-                    type: "success",
-                    text: newVal
-                        ? "A Jade voltou a responder esta conversa."
-                        : "Conversa assumida. A Jade parou de responder.",
-                });
-            } catch (err) {
-                setToast({ type: "error", text: `Erro: ${err}` });
-            }
-        });
+        const nova = !cliente.iaAtiva;
+        try {
+            await toggleIaAtiva(selectedTelefone, nova, selectedCanal);
+            mudarCliente(selectedTelefone, selectedCanal, { iaAtiva: nova });
+            clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
+            setToast({ type: "success", text: nova ? "A Jade voltou a responder esta conversa." : "Conversa assumida. A Jade parou de responder." });
+        } catch {
+            setToast({ type: "error", text: nova ? "Não deu para ligar a Jade. Tente de novo." : "A Jade ainda está respondendo: não deu para assumir. Tente de novo." });
+        }
     }
 
     // Marca o balão optimistic como falho e registra o retry — clique no
@@ -1534,135 +1332,25 @@ export function ConversasLayout() {
         }
     }
 
-    // ========= Tasks handlers =========
-    async function handleAddTask() {
-        const text = newTaskText.trim();
-        if (!text || !selectedTelefone) return;
-        const tempId = `temp-${Date.now()}`;
-        setTasks((prev) => [...prev, { id: tempId, text, done: false }]);
-        setNewTaskText("");
-        const result = await addLeadTask(Number(selectedTelefone), text);
-        if (result) {
-            setTasks((prev) => prev.map((t) => t.id === tempId ? result : t));
-        }
-    }
-
-    async function handleToggleTask(id: string) {
-        const task = tasks.find((t) => t.id === id);
-        if (!task) return;
-        setTasks((prev) => prev.map((t) => t.id === id ? { ...t, done: !t.done } : t));
-        await toggleLeadTask(id, !task.done);
-    }
-
-    async function handleDeleteTask(id: string) {
-        setTasks((prev) => prev.filter((t) => t.id !== id));
-        await deleteLeadTask(id);
-    }
-
-    const pendingTasks = tasks.filter((t) => !t.done);
-    const doneTasks = tasks.filter((t) => t.done);
-    const sortedTasks = [...pendingTasks, ...doneTasks];
-    const allTasksDone = tasks.length > 0 && pendingTasks.length === 0;
-
-    // ========= Agendamentos handler =========
-    async function handleDeleteAgendamento(googleEventId: string) {
-        setAgendamentos((prev) => prev.filter((a) => a.extendedProps.googleEventId !== googleEventId));
-        await deleteAgendamento(googleEventId);
-    }
-
-    // ========= Passeios historico handlers =========
-    async function handleAddPasseio() {
-        if (!selectedTelefone || !novoPasseioDestino || !novoPasseioData) return;
-        const result = await addPasseioHistorico(selectedTelefone, novoPasseioDestino, novoPasseioData);
-        if (result) {
-            setPaseiosHistorico(prev => [result, ...prev]);
-            setForm(f => ({ ...f, ultimoPasseio: result.dataPaseio > (f.ultimoPasseio || "") ? result.dataPaseio : f.ultimoPasseio }));
-            setNovoPasseioDestino("");
-            setNovoPasseioData("");
-            setAddingPasseio(false);
-            setToast({ type: "success", text: "Passeio registrado!" });
-        }
-    }
-
-    async function handleDeletePasseio(id: string) {
+    async function excluirCliente() {
         if (!selectedTelefone) return;
-        await deletePasseioHistorico(id, selectedTelefone);
-        setPaseiosHistorico(prev => prev.filter(p => p.id !== id));
-        loadCliente(selectedTelefone);
-        setToast({ type: "success", text: "Passeio removido." });
-    }
-
-    async function handleDeleteCliente() {
-        if (!selectedTelefone) return;
-        startRunningAction(async () => {
-            const result = await deleteCliente(selectedTelefone, selectedCanal);
-            if (result.success) {
-                // Invalida caches: detalhes do cliente excluído + listas (todas
-                // as variações de search/canal podem ter referência a ele).
-                clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
-                clientesListCache.current.clear();
-                trocarRascunho(null);
-                rascunhos.current.delete(selectedTelefone);
-                setSelectedTelefone(null);
-                setCliente(null);
-                setMobileView("list");
-                setConfirmingDelete(false);
-                loadList();
-                setToast({ type: "success", text: "Cliente excluído." });
-            } else {
-                setToast({ type: "error", text: result.error || "Erro ao excluir." });
-            }
-        });
-    }
-
-    async function handleClearMessages() {
-        if (!selectedTelefone) return;
-        startRunningAction(async () => {
-            const result = await clearClienteMessages(selectedTelefone, selectedCanal);
-            if (result.success) {
-                setConfirmingClearMessages(false);
-                setToast({ type: "success", text: "Conversas apagadas." });
-            } else {
-                setToast({ type: "error", text: result.error || "Erro ao limpar." });
-            }
-        });
-    }
-
-    function handleSendManualFollowup() {
-        if (!selectedTelefone) return;
-        startRunningAction(async () => {
-            try {
-                const result = await sendManualFollowup(selectedTelefone);
-                if (result.success) {
-                    setToast({
-                        type: "success",
-                        text: result.type === "avaliacao"
-                            ? "Mensagem de avaliacao enviada!"
-                            : "Follow-up enviado com sucesso!",
-                    });
-                    loadCliente(selectedTelefone);
-                } else {
-                    setToast({ type: "error", text: result.error || "Erro ao enviar" });
-                }
-            } catch {
-                setToast({ type: "error", text: "Erro ao enviar follow-up" });
-            }
-        });
-    }
-
-    function handleSendPosPasseio() {
-        if (!selectedTelefone || !posPasseioLink.trim()) return;
-        startRunningAction(async () => {
-            try {
-                const result = await sendPosPasseio(selectedTelefone, posPasseioLink);
-                if (result.success) {
-                    setToast({ type: "success", text: "Mensagem de fotos enviada!" });
-                    setForm(f => ({ ...f, posPasseioEnviado: true, posPasseioEnviadoEm: new Date().toISOString() }));
-                } else {
-                    setToast({ type: "error", text: result.error || "Erro ao enviar." });
-                }
-            } catch {}
-        });
+        const telefone = selectedTelefone, canal = selectedCanal;
+        const r = await deleteCliente(telefone, canal).catch(() => ({ success: false, error: "Não deu para excluir. Confira a internet e tente de novo." }));
+        if (!r.success) { setToast({ type: "error", text: r.error ?? "Não deu para excluir." }); return; }
+        clienteCache.current.delete(`${telefone}|${canal}`);
+        clientesListCache.current.clear();
+        rascunhos.current.delete(telefone);
+        setToast({ type: "success", text: "Lead excluído" });
+        void loadList();
+        // A pessoa já pode estar em outra conversa: não a tira de lá.
+        if (selectedTelefoneRef.current !== telefone) return;
+        trocarRascunho(null);
+        rascunhos.current.delete(telefone);
+        setMobileDetailsOpen(false);
+        setSelectedTelefone(null);
+        setCliente(null);
+        setMobileView("list");
+        window.history.replaceState(window.history.state, "", "/conversas");
     }
 
     // ========= File select handler (preview before send) =========
@@ -1928,199 +1616,69 @@ export function ConversasLayout() {
     // a carga falhar) o anterior não pode continuar na tela: escrever ou salvar
     // ali cairia na pessoa errada.
     const itemDaLista = clientesList.find((c) => String(c.telefone) === String(selectedTelefone) && c.canal === selectedCanal);
-    const detailPanelContent = selectedTelefone && cliente && conversaPronta ? (
-        <ClienteDetailPanel
+    const mudarTags = (f: (l: LeadLabel[]) => LeadLabel[], so?: { telefone: string; canal: string }) => {
+        markOptimisticChange();
+        const meu = (c: { telefone: string; canal: string }) => !so || (String(c.telefone) === so.telefone && c.canal === so.canal);
+        setCliente((c) => (c && meu(c) ? { ...c, labels: f(c.labels ?? []) } : c));
+        setClientesList((prev) => prev.map((c) => (meu(c) ? { ...c, labels: f(c.labels ?? []) } : c)));
+        // Tag mudada vale para todos: qualquer cópia guardada pode ter a antiga.
+        if (so) clienteCache.current.delete(`${so.telefone}|${so.canal}`);
+        else clienteCache.current.clear();
+        clientesListCache.current.clear();
+    };
+    const tagsDaFicha: MudancasDeTag = {
+        onAlternar: (id, acao) => {
+            const tag = availableLabels.find((l) => l.id === id);
+            if (!selectedTelefone || !tag) return;
+            mudarTags((l) => (acao === "remove" ? l.filter((x) => x.id !== id) : l.some((x) => x.id === id) ? l : [...l, { id, name: tag.name, color: tag.color }]), { telefone: selectedTelefone, canal: selectedCanal });
+        },
+        onCriada: (tag) => {
+            markOptimisticChange();
+            setAvailableLabels((prev) => (prev.some((l) => l.id === tag.id) ? prev : [...prev, tag].sort((a, b) => a.name.localeCompare(b.name))));
+        },
+        onMudada: (id, m) => {
+            setAvailableLabels((prev) => prev.map((l) => (l.id === id ? { ...l, ...m } : l)));
+            mudarTags((l) => l.map((x) => (x.id === id ? { id, name: m.name ?? x.name, color: m.color ?? x.color } : x)));
+        },
+        onApagada: (id) => {
+            setAvailableLabels((prev) => prev.filter((l) => l.id !== id));
+            mudarTags((l) => l.filter((x) => x.id !== id));
+            setLabelFiltro((prev) => prev.filter((x) => x !== id));
+        },
+    };
+
+    const painelDaFicha = (modo: "coluna" | "folha", onFechar: () => void) => cliente && conversaPronta && (
+        <Ficha
+            key={`${cliente.telefone}|${cliente.canal}`}
             cliente={cliente}
-            selectedTelefone={selectedTelefone}
-            form={form}
-            tasks={tasks}
-            passeiosHistorico={passeiosHistorico}
-            agendamentos={agendamentos}
-            kanbanColumns={kanbanColumns}
-            loadingAgendamentos={loadingAgendamentos}
-            posPasseioLink={posPasseioLink}
-            addingPasseio={addingPasseio}
-            novoPasseioDestino={novoPasseioDestino}
-            novoPasseioData={novoPasseioData}
-            confirmingDelete={confirmingDelete}
-            confirmingClearMessages={confirmingClearMessages}
-            isRunningAction={isRunningAction}
-            isSavingCliente={isSavingCliente}
-            newTaskText={newTaskText}
-            onFormChange={(updates) => setForm((f) => ({ ...f, ...updates }))}
-            onSave={handleSave}
-            onToggleIA={handleToggleIA}
-            onAddTask={handleAddTask}
-            onToggleTask={handleToggleTask}
-            onDeleteTask={handleDeleteTask}
-            onDeleteAgendamento={handleDeleteAgendamento}
-            onAddPasseio={handleAddPasseio}
-            onDeletePasseio={handleDeletePasseio}
-            onDeleteCliente={handleDeleteCliente}
-            onClearMessages={handleClearMessages}
-            onSendManualFollowup={handleSendManualFollowup}
-            onSendPosPasseio={handleSendPosPasseio}
-            setPosPasseioLink={setPosPasseioLink}
-            setAddingPasseio={setAddingPasseio}
-            setNovoPasseioDestino={setNovoPasseioDestino}
-            setNovoPasseioData={setNovoPasseioData}
-            setConfirmingDelete={setConfirmingDelete}
-            setConfirmingClearMessages={setConfirmingClearMessages}
-            setNewTaskText={setNewTaskText}
-            startSavingCliente={(fn) => startSavingCliente(fn)}
-            startRunningAction={(fn) => startRunningAction(fn)}
-            onToast={setToast}
-            onEmailLidoLocal={(quantidade) => {
-                // Otimista, como o toggle de tag logo abaixo: a lista não é
-                // recarregada só por causa disso. Se a contagem sair de sincro
-                // (duas abas abertas, por exemplo), o próximo carregamento da
-                // lista corrige — o número vem do banco.
-                markOptimisticChange();
-                setClientesList((prev) =>
-                    prev.map((c) =>
-                        String(c.telefone) === String(selectedTelefone) &&
-                        c.canal === selectedCanal
-                            ? {
-                                  ...c,
-                                  emailUnreadCount: Math.max(
-                                      0,
-                                      c.emailUnreadCount - quantidade,
-                                  ),
-                              }
-                            : c,
-                    ),
-                );
+            grupo={isGroupTelefone(cliente.telefone)}
+            ficha={ficha}
+            colunas={kanbanColumns}
+            todasAsTags={availableLabels}
+            tags={tagsDaFicha}
+            carregandoAgenda={loadingAgendamentos}
+            emailsNovos={itemDaLista?.emailUnreadCount ?? 0}
+            campoEmFoco={campoEmFoco}
+            onFocado={() => setCampoEmFoco(null)}
+            modo={modo}
+            onFechar={onFechar}
+            onJade={() => void handleToggleIA()}
+            onAniversario={async (campo, valor) => {
+                // A coluna é `date`: "Limpar" vira null.
+                const ok = await ficha.gravarSolto({ [campo]: valor || null });
+                if (ok) mudarCliente(String(cliente.telefone), cliente.canal, { [campo]: valor || null });
+                return ok;
             }}
-            focusField={searchParams.get("focus")}
-            leadLabels={cliente.labels}
-            availableLabels={availableLabels}
-            onLabelToggleLocal={(labelId, action) => {
+            onExcluir={excluirCliente}
+            onEmailLido={(quantidade) => {
+                // O número vem do banco; aqui só baixa na hora. Se sair de sincro, a próxima carga corrige.
                 markOptimisticChange();
-                // 1. Cliente atual (badge no painel)
-                setCliente((prev) => {
-                    if (!prev) return prev;
-                    if (action === "add") {
-                        const label = availableLabels.find((l) => l.id === labelId);
-                        if (!label) return prev;
-                        if ((prev.labels || []).some((l) => l.id === labelId)) return prev;
-                        return {
-                            ...prev,
-                            labels: [
-                                ...(prev.labels || []),
-                                { id: label.id, name: label.name, color: label.color },
-                            ],
-                        };
-                    }
-                    return {
-                        ...prev,
-                        labels: (prev.labels || []).filter((l) => l.id !== labelId),
-                    };
-                });
-                // 2. Item na lista lateral (badge na sidebar)
-                setClientesList((prev) =>
-                    prev.map((c) => {
-                        if (
-                            String(c.telefone) !== String(selectedTelefone) ||
-                            c.canal !== selectedCanal
-                        ) {
-                            return c;
-                        }
-                        if (action === "add") {
-                            const label = availableLabels.find((l) => l.id === labelId);
-                            if (!label) return c;
-                            if ((c.labels || []).some((l) => l.id === labelId)) return c;
-                            return {
-                                ...c,
-                                labels: [
-                                    ...(c.labels || []),
-                                    { id: label.id, name: label.name, color: label.color },
-                                ],
-                            };
-                        }
-                        return {
-                            ...c,
-                            labels: (c.labels || []).filter((l) => l.id !== labelId),
-                        };
-                    })
-                );
-                // 3. Invalida cache pro próximo load reler do servidor.
-                clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
-                clientesListCache.current.clear();
+                setClientesList((prev) => prev.map((c) => (String(c.telefone) === String(cliente.telefone) && c.canal === cliente.canal
+                    ? { ...c, emailUnreadCount: Math.max(0, c.emailUnreadCount - quantidade) }
+                    : c)));
             }}
-            onLabelCreatedLocal={(label) => {
-                markOptimisticChange();
-                setAvailableLabels((prev) => {
-                    if (prev.some((l) => l.id === label.id)) return prev;
-                    return [...prev, label].sort((a, b) => a.name.localeCompare(b.name));
-                });
-            }}
-            onLabelUpdatedLocal={(labelId, updates) => {
-                markOptimisticChange();
-                setAvailableLabels((prev) =>
-                    prev.map((l) => (l.id === labelId ? { ...l, ...updates } : l))
-                );
-                setClientesList((prev) =>
-                    prev.map((c) => ({
-                        ...c,
-                        labels: (c.labels || []).map((l) =>
-                            l.id === labelId
-                                ? {
-                                      id: l.id,
-                                      name: updates.name ?? l.name,
-                                      color: updates.color ?? l.color,
-                                  }
-                                : l
-                        ),
-                    }))
-                );
-                setCliente((prev) =>
-                    prev
-                        ? {
-                              ...prev,
-                              labels: (prev.labels || []).map((l) =>
-                                  l.id === labelId
-                                      ? {
-                                            id: l.id,
-                                            name: updates.name ?? l.name,
-                                            color: updates.color ?? l.color,
-                                        }
-                                      : l
-                              ),
-                          }
-                        : prev
-                );
-                clientesListCache.current.clear();
-                if (selectedTelefone) {
-                    clienteCache.current.delete(`${selectedTelefone}|${selectedCanal}`);
-                }
-            }}
-            onLabelDeletedLocal={(labelId) => {
-                markOptimisticChange();
-                setAvailableLabels((prev) => prev.filter((l) => l.id !== labelId));
-                setClientesList((prev) =>
-                    prev.map((c) => ({
-                        ...c,
-                        labels: (c.labels || []).filter((l) => l.id !== labelId),
-                    }))
-                );
-                setCliente((prev) =>
-                    prev
-                        ? {
-                              ...prev,
-                              labels: (prev.labels || []).filter((l) => l.id !== labelId),
-                          }
-                        : prev
-                );
-                setLabelFiltro((prev) => prev.filter((id) => id !== labelId));
-                clientesListCache.current.clear();
-            }}
+            onAviso={setToast}
         />
-    ) : (
-        <div className="flex flex-col items-center justify-center h-full text-center px-6">
-            <p className="text-[13px] text-[#676057] dark:text-[#94a3b8]">
-                {!selectedTelefone ? "Selecione um cliente para ver os detalhes" : loadingCliente ? "Carregando a ficha" : "A ficha não carregou."}
-            </p>
-        </div>
     );
 
     const buscaPorNumero = searchTerm.replace(/\D/g, "").length >= 3;
@@ -2274,7 +1832,8 @@ export function ConversasLayout() {
                             jade={cliente.iaAtiva}
                             onJade={handleToggleIA}
                             onVoltar={() => setMobileView("list")}
-                            onFicha={() => setMobileDetailsOpen(true)}
+                            fichaAberta={larga && !detailsCollapsed}
+                            onFicha={() => (larga ? setDetailsCollapsed(false) : setMobileDetailsOpen(true))}
                         />
 
                         <ChatWindow
@@ -2344,51 +1903,46 @@ export function ConversasLayout() {
                 )}
             </div>
 
-            {/* =================== RIGHT: DETAILS (desktop) =================== */}
-            {/* Recolhível: o chat (flex-1) reflowa sozinho; transition na largura
-                dá o ajuste suave. Em mobile o painel continua como Sheet. */}
+            {/* =================== RIGHT: FICHA =================== */}
             {/* Coluna fixa só a partir de `xl`: a 1024px, com lista, ficha e menu,
-                sobravam 270px de conversa. Abaixo disso ela abre por cima, no
-                mesmo Sheet do celular. */}
-            <div className={cn(
-                "hidden xl:flex flex-col transition-all duration-300 overflow-hidden",
-                detailsCollapsed ? "w-[44px] min-w-[44px]" : "w-[300px] min-w-[300px]"
-            )}>
-                {detailsCollapsed ? (
-                    <button
-                        onClick={() => setDetailsCollapsed(false)}
-                        title="Expandir dados do cliente"
-                        className="mt-3 mx-auto p-2 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors"
-                    >
-                        <PanelRightOpen className="w-4 h-4" />
-                    </button>
-                ) : (
-                    <>
-                        <div className="flex justify-end px-2 pt-2 shrink-0">
-                            <button
-                                onClick={() => setDetailsCollapsed(true)}
-                                title="Recolher dados do cliente"
-                                className="p-1.5 rounded-lg hover:bg-[#EEF2FF] dark:hover:bg-[#1e2536] text-[#6366F1] dark:text-[#94a3b8] hover:text-[#191918] dark:hover:text-white transition-colors"
-                            >
-                                <PanelRightClose className="w-4 h-4" />
-                            </button>
-                        </div>
-                        <div className="flex-1 overflow-y-auto">
-                            {detailPanelContent}
-                        </div>
-                    </>
-                )}
-            </div>
-
-            {/* =================== MOBILE: Details Sheet =================== */}
-            <Sheet open={mobileDetailsOpen} onOpenChange={setMobileDetailsOpen}>
+                sobravam 270px de conversa. Abaixo disso ela abre por cima. Recolhida
+                continua montada, para não perder texto pela metade. */}
+            {larga && (
+                <aside
+                    aria-label="Ficha do lead"
+                    inert={detailsCollapsed}
+                    className={cn(
+                        "shrink-0 overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none",
+                        detailsCollapsed ? "w-0" : selectedTelefone && "w-[320px] min-[1400px]:w-[348px]",
+                        !selectedTelefone && "w-0",
+                    )}
+                >
+                    <div className="h-full w-[320px] min-[1400px]:w-[348px]">
+                        {painelDaFicha("coluna", () => setDetailsCollapsed(true))}
+                    </div>
+                </aside>
+            )}
+            <Sheet
+                open={mobileDetailsOpen && !larga}
+                onOpenChange={(aberta) => {
+                    setMobileDetailsOpen(aberta);
+                    // Fechar com o cursor num campo não dispara a saída dele.
+                    if (!aberta) void ficha.gravar();
+                }}
+            >
                 {/* As guardas existem por causa do campo de responder e-mail que
                     vive aqui dentro: a barra de formatação e o Google Picker são
                     portalizados no body, e sem isto o Radix leria um clique neles
                     como "fora" e fecharia o painel com o rascunho junto. */}
                 <SheetContent
-                    side="right"
-                    className="w-[320px] max-w-[90vw] bg-background border-border overflow-y-auto p-0 xl:hidden"
+                    side={celular ? "bottom" : "right"}
+                    showCloseButton={false}
+                    aria-describedby={undefined}
+                    className={cn(
+                        "gap-0 border-0 bg-[#F6F1E7] p-0 dark:bg-[#141c2c]",
+                        celular ? "h-[calc(100dvh-64px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]",
+                    )}
+                    onOpenAutoFocus={(e) => { if (campoEmFoco) e.preventDefault(); }}
                     onPointerDownOutside={ignorarSeForPortalDeEmail}
                     onInteractOutside={ignorarSeForPortalDeEmail}
                     onFocusOutside={ignorarSeForPortalDeEmail}
@@ -2396,7 +1950,10 @@ export function ConversasLayout() {
                         if (isGooglePickerOpen()) e.preventDefault();
                     }}
                 >
-                    {detailPanelContent}
+                    <SheetTitle className="sr-only">Ficha do lead</SheetTitle>
+                    {painelDaFicha("folha", () => { setMobileDetailsOpen(false); void ficha.gravar(); }) || (
+                        <p role="status" className="p-6 text-[13.5px] text-[#676057] dark:text-[#94a3b8]">Carregando a ficha…</p>
+                    )}
                 </SheetContent>
             </Sheet>
 

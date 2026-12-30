@@ -129,7 +129,7 @@ export interface DrivePickerButtonProps {
     className?: string;
 }
 
-const CLASSE_PADRAO = "p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-50";
+const CLASSE_PADRAO = "p-1.5 rounded hover:bg-[#F6F1E7] dark:hover:bg-[#2d3347] transition-colors disabled:opacity-50";
 
 /**
  * Abre a janela NATIVA do Google Picker, já apontada pro Drive da Alegrando.
@@ -244,7 +244,7 @@ export function DrivePickerButton({ onAttach, onError, destino, className }: Dri
             className={className ?? CLASSE_PADRAO}
         >
             {busy ? (
-                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                <Loader2 className="w-4 h-4 animate-spin text-[#676057] dark:text-[#94a3b8]" />
             ) : (
                 <GoogleDriveIcon className="w-4 h-4" />
             )}

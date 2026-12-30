@@ -266,7 +266,8 @@ export async function listLeadEmailConversations(
 
     if (error) {
         console.error("[listLeadEmailConversations]", error.message);
-        return [];
+        // Quem chama mostra "não deu para carregar": vazio diria que nunca houve e-mail.
+        throw new Error("Não deu para carregar os e-mails.");
     }
 
     const linhas = ((data || []) as unknown as Record<string, unknown>[]).map((r) => ({

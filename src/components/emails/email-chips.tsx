@@ -167,7 +167,7 @@ export function EmailChips({ entries, telefone, canal, className }: EmailChipsPr
                 {entries.map(({ key, address }, index) => (
                     <span key={key} className="flex items-center gap-1.5 shrink-0">
                         {index > 0 && (
-                            <span className="text-border select-none" aria-hidden>
+                            <span className="text-[#C9BFAD] dark:text-[#64748b] select-none" aria-hidden>
                                 │
                             </span>
                         )}
@@ -175,7 +175,7 @@ export function EmailChips({ entries, telefone, canal, className }: EmailChipsPr
                             href={`/conversas?telefone=${encodeURIComponent(telefone)}&canal=${encodeURIComponent(canal)}&focus=${key}`}
                             onClick={(e) => openLead(e, key)}
                             title={`${EMAIL_FIELD_LABELS[key]} — abrir o cadastro em nova aba`}
-                            className="text-[11px] text-muted-foreground hover:text-brand-500 dark:hover:text-brand-400 hover:underline underline-offset-2 transition-colors"
+                            className="text-[12px] text-[#676057] dark:text-[#94a3b8] hover:text-[#B23C0C] dark:hover:text-[#FF9A6E] hover:underline underline-offset-2 transition-colors"
                         >
                             {address}
                         </a>
@@ -187,7 +187,7 @@ export function EmailChips({ entries, telefone, canal, className }: EmailChipsPr
             {overflowing && (
                 <span
                     aria-hidden
-                    className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent"
+                    className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent dark:from-[#1e2536]"
                 />
             )}
         </div>

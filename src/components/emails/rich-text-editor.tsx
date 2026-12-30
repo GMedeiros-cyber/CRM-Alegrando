@@ -133,7 +133,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         ref,
     ) {
         const editorRef = useRef<HTMLDivElement>(null);
-        const [showToolbar, setShowToolbar] = useState(true);
+        const [showToolbar, setShowToolbar] = useState(() => typeof window === "undefined" || !window.matchMedia("(hover: none)").matches);
         const [empty, setEmpty] = useState(true);
         const [ativos, setAtivos] = useState<Set<EstadoComando>>(new Set());
         const [corAtual, setCorAtual] = useState(EMAIL_COLORS[0]);
@@ -235,13 +235,13 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             // livremente e, com muitos anexos, a barra era empurrada pra fora.
             <div
                 className={cn(
-                    "flex flex-col rounded-lg border border-border bg-background focus-within:ring-2 focus-within:ring-brand-500/40 overflow-hidden",
+                    "flex flex-col rounded-lg border border-[#E6DDCD] dark:border-[#3d4a60] bg-white dark:bg-[#141c2c] focus-within:ring-[3px] focus-within:ring-[#6D8BD9] overflow-hidden",
                     containerClassName,
                 )}
             >
                 <div className="relative flex flex-1 min-h-0 flex-col">
                     {empty && placeholder && (
-                        <span className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">
+                        <span className="pointer-events-none absolute left-3.5 top-2.5 text-sm text-[#676057] dark:text-[#94a3b8]">
                             {placeholder}
                         </span>
                     )}
@@ -258,7 +258,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                         aria-multiline="true"
                         aria-label="Corpo do e-mail"
                         className={cn(
-                            "flex-1 overflow-y-auto px-3 py-2 text-sm outline-none [&_a]:text-[#1a73e8] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6",
+                            "flex-1 overflow-y-auto px-3.5 py-2.5 text-sm outline-none [&_a]:text-[#1a73e8] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-[#C9BFAD] [&_blockquote]:pl-3 [&_blockquote]:text-[#676057] dark:[&_blockquote]:text-[#94a3b8] [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6",
                             bodyClassName,
                         )}
                         style={{
@@ -274,7 +274,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                 {/* gap-1 e não 0.5: no painel do lead a barra quebra em várias
                     linhas, e com 2px os controles encostavam uns nos outros.
                     Preferir quebrar mais a espremer. */}
-                <div className="shrink-0 flex flex-wrap items-center gap-1 border-t border-border bg-muted/60 px-2 py-2">
+                <div className="shrink-0 flex flex-wrap items-center gap-1 border-t border-[#E6DDCD] dark:border-[#3d4a60] px-2 py-1.5">
                     <ToolbarButton
                         active={showToolbar}
                         onClick={() => setShowToolbar((v) => !v)}
@@ -391,8 +391,11 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
 );
 
 function Divider() {
-    return <span className="mx-1 h-5 w-px bg-border" aria-hidden />;
+    return <span className="mx-1 h-5 w-px bg-[#E6DDCD] dark:bg-[#3d4a60]" aria-hidden />;
 }
+
+/** 32px com mouse, 40px com o dedo. */
+export const FERRAMENTA = "flex h-8 min-w-8 shrink-0 items-center justify-center rounded-[10px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9] [@media(hover:none)]:h-10 [@media(hover:none)]:min-w-10";
 
 function ToolbarButton({
     children,
@@ -416,10 +419,10 @@ function ToolbarButton({
             aria-label={title}
             aria-pressed={active}
             className={cn(
-                "p-1.5 rounded transition-colors",
+                FERRAMENTA,
                 active
-                    ? "bg-brand-500/25 text-brand-700 dark:text-brand-300 ring-1 ring-brand-500/40"
-                    : "text-foreground/75 hover:bg-muted-foreground/15 hover:text-foreground",
+                    ? "bg-[#FFE7DB] dark:bg-[#5a3322] text-[#B23C0C] dark:text-[#FFB595] ring-1 ring-[#FF6B2C]/50"
+                    : "text-[#171614] hover:bg-[#F6F1E7] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347] dark:hover:text-white",
             )}
         >
             {children}
@@ -454,10 +457,10 @@ function SelectMenu({
                 onClick={() => { selecao.salvar(); setOpen((v) => !v); }}
                 aria-expanded={open}
                 className={cn(
-                    "flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors",
+                    FERRAMENTA, "gap-1 px-2 text-xs font-medium",
                     open
-                        ? "bg-brand-500/25 text-brand-700 dark:text-brand-300"
-                        : "text-foreground/75 hover:bg-muted-foreground/15 hover:text-foreground",
+                        ? "bg-[#FFE7DB] dark:bg-[#5a3322] text-[#B23C0C] dark:text-[#FFB595]"
+                        : "text-[#171614] hover:bg-[#F6F1E7] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347] dark:hover:text-white",
                 )}
             >
                 <span className="max-w-[86px] truncate">{label}</span>
@@ -476,7 +479,7 @@ function SelectMenu({
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => { selecao.restaurar(); onPick(item.key); setOpen(false); }}
                             style={item.style}
-                            className="w-full px-3 py-1.5 text-left text-sm text-foreground hover:bg-muted transition-colors"
+                            className="w-full px-3 py-1.5 text-left text-sm text-[#171614] dark:text-white hover:bg-[#F6F1E7] dark:hover:bg-[#2d3347] transition-colors"
                         >
                             {item.label}
                         </button>
@@ -510,10 +513,10 @@ function ColorMenu({
                 aria-label="Cor do texto"
                 aria-expanded={open}
                 className={cn(
-                    "flex items-center gap-0.5 px-1.5 py-1 rounded transition-colors",
+                    FERRAMENTA, "gap-0.5 px-1.5",
                     open
-                        ? "bg-brand-500/25 text-brand-700 dark:text-brand-300"
-                        : "text-foreground/75 hover:bg-muted-foreground/15 hover:text-foreground",
+                        ? "bg-[#FFE7DB] dark:bg-[#5a3322] text-[#B23C0C] dark:text-[#FFB595]"
+                        : "text-[#171614] hover:bg-[#F6F1E7] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347] dark:hover:text-white",
                 )}
             >
                 {/* A cor escolhida vira uma barra sob o A, como no Gmail. */}
@@ -541,8 +544,8 @@ function ColorMenu({
                                 className={cn(
                                     "w-5 h-5 rounded border transition-transform hover:scale-110",
                                     color === cor
-                                        ? "border-brand-500 ring-2 ring-brand-500/40"
-                                        : "border-border",
+                                        ? "border-[#171614] ring-2 ring-[#6D8BD9] dark:border-white"
+                                        : "border-[#E6DDCD] dark:border-[#3d4a60]",
                                 )}
                             />
                         ))}
@@ -637,10 +640,10 @@ function LinkMenu({
                     title="Inserir link (Ctrl+K)"
                     aria-label="Inserir link"
                     className={cn(
-                        "p-1.5 rounded transition-colors",
+                        FERRAMENTA,
                         open
-                            ? "bg-brand-500/25 text-brand-700 dark:text-brand-300"
-                            : "text-foreground/75 hover:bg-muted-foreground/15 hover:text-foreground",
+                            ? "bg-[#FFE7DB] dark:bg-[#5a3322] text-[#B23C0C] dark:text-[#FFB595]"
+                            : "text-[#171614] hover:bg-[#F6F1E7] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347] dark:hover:text-white",
                     )}
                 >
                     <Link2 className="w-4 h-4" />
@@ -663,11 +666,11 @@ function LinkMenu({
                         e.preventDefault();
                         campoUrlRef.current?.focus();
                     }}
-                    className="z-[70] w-72 rounded-lg border border-border bg-popover p-3 shadow-xl"
+                    className="z-[70] w-72 rounded-lg border border-[#E6DDCD] dark:border-[#3d4a60] bg-white dark:bg-[#1e2536] p-3 shadow-xl"
                 >
                     <div className="space-y-2">
                         <label className="block">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            <span className="text-[12px] font-semibold uppercase tracking-wider text-[#676057] dark:text-[#94a3b8]">
                                 Endereço
                             </span>
                             <input
@@ -678,13 +681,13 @@ function LinkMenu({
                                     if (e.key === "Enter") { e.preventDefault(); aplicar(); }
                                 }}
                                 placeholder="exemplo.com.br"
-                                className="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-brand-500/40"
+                                className="mt-1 w-full rounded-lg border border-[#E6DDCD] dark:border-[#3d4a60] bg-white dark:bg-[#141c2c] px-2.5 py-1.5 text-sm outline-none focus:ring-[3px] focus:ring-[#6D8BD9]"
                             />
                         </label>
 
                         {!tinhaSelecao && (
                             <label className="block">
-                                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                <span className="text-[12px] font-semibold uppercase tracking-wider text-[#676057] dark:text-[#94a3b8]">
                                     Texto exibido
                                 </span>
                                 <input
@@ -694,25 +697,25 @@ function LinkMenu({
                                         if (e.key === "Enter") { e.preventDefault(); aplicar(); }
                                     }}
                                     placeholder="(usa o próprio endereço)"
-                                    className="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-brand-500/40"
+                                    className="mt-1 w-full rounded-lg border border-[#E6DDCD] dark:border-[#3d4a60] bg-white dark:bg-[#141c2c] px-2.5 py-1.5 text-sm outline-none focus:ring-[3px] focus:ring-[#6D8BD9]"
                                 />
                             </label>
                         )}
 
-                        {erro && <p className="text-xs text-red-500">{erro}</p>}
+                        {erro && <p className="text-xs text-[#B3261E] dark:text-[#FFB4AB]">{erro}</p>}
 
                         <div className="flex justify-end gap-2 pt-1">
                             <button
                                 type="button"
                                 onClick={() => setOpen(false)}
-                                className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted transition-colors"
+                                className="rounded-lg border border-[#E6DDCD] dark:border-[#3d4a60] px-3 py-1.5 text-xs font-medium hover:bg-[#F6F1E7] dark:hover:bg-[#2d3347] transition-colors"
                             >
                                 Cancelar
                             </button>
                             <button
                                 type="button"
                                 onClick={aplicar}
-                                className="rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 transition-colors"
+                                className="rounded-lg bg-[#FF6B2C] px-3 py-1.5 text-xs font-semibold text-[#171614] hover:bg-[#FF8350] transition-colors"
                             >
                                 Inserir
                             </button>

@@ -53,9 +53,15 @@ function FollowupsAtivosCard({
     loading: boolean;
     onDesativar: (telefone: string) => void;
 }) {
+    const [falhou, setFalhou] = useState(false);
     async function handleDesativar(telefone: string) {
-        await updateCliente(telefone, { followupAtivo: false });
-        onDesativar(telefone);
+        setFalhou(false);
+        try {
+            await updateCliente(telefone, { followupAtivo: false });
+            onDesativar(telefone);
+        } catch {
+            setFalhou(true);
+        }
     }
 
     return (
@@ -74,6 +80,12 @@ function FollowupsAtivosCard({
                     {followups.length}
                 </span>
             </div>
+
+            {falhou && (
+                <p role="alert" className="mb-3 text-sm font-medium text-red-500">
+                    Não deu para desativar. O follow-up continua ligado: tente de novo.
+                </p>
+            )}
 
             {loading ? (
                 <div className="flex justify-center py-8">

@@ -40,8 +40,8 @@ const COR: Record<Exclude<TipoAnexo, "imagem">, string> = {
     documento: "text-blue-600 dark:text-blue-400",
     apresentacao: "text-orange-500",
     compactado: "text-amber-600 dark:text-amber-400",
-    texto: "text-muted-foreground",
-    outro: "text-muted-foreground",
+    texto: "text-[#676057] dark:text-[#94a3b8]",
+    outro: "text-[#676057] dark:text-[#94a3b8]",
 };
 
 export interface AttachmentTrayProps {
@@ -80,7 +80,7 @@ export function AttachmentTray({
         <div
             className={cn(
                 "px-3 py-2.5",
-                somenteLeitura ? "" : "border-t border-border bg-muted/25",
+                somenteLeitura ? "" : "border-t border-[#E6DDCD] dark:border-[#3d4a60] bg-muted/25",
             )}
         >
             {/* Teto com rolagem: sem isto, muito anexo empurra a barra de
@@ -109,8 +109,8 @@ export function AttachmentTray({
             </div>
 
             {!somenteLeitura && (
-                <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                    <span className={cn(perto ? "font-semibold text-amber-600 dark:text-amber-400" : "text-muted-foreground")}>
+                <div className="mt-2 flex items-center gap-1.5 text-[12px]">
+                    <span className={cn(perto ? "font-semibold text-amber-600 dark:text-amber-400" : "text-[#676057] dark:text-[#94a3b8]")}>
                         {formatarBytes(total)} de {formatarBytes(MAX_TOTAL_BYTES)}
                     </span>
                     {perto && (
@@ -140,7 +140,7 @@ const ACAO =
     "flex h-9 w-9 shrink-0 items-center justify-center rounded transition-opacity " +
     "opacity-100 md:opacity-0 md:group-hover/anexo:opacity-100 " +
     "md:group-focus-within/anexo:opacity-100 md:focus-visible:opacity-100 " +
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50";
+    "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]";
 
 function Cartao({
     nome,
@@ -164,7 +164,7 @@ function Cartao({
     const arquivo = subindo ? null : (url ?? null);
     const ehImagem = tipo === "imagem" && arquivo !== null;
     const Icone = tipo === "imagem" ? File : ICONE[tipo];
-    const cor = tipo === "imagem" ? "text-muted-foreground" : COR[tipo];
+    const cor = tipo === "imagem" ? "text-[#676057] dark:text-[#94a3b8]" : COR[tipo];
 
     /* Ícone/miniatura e nome formam UM alvo só — antes o `else` de não-imagem
        renderizava um `<div>` sem href e sem handler, e um PDF recebido não abria
@@ -174,7 +174,7 @@ function Cartao({
     const conteudo = (
         <>
             {subindo ? (
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin text-muted-foreground" />
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#676057] dark:text-[#94a3b8]" />
             ) : ehImagem ? (
                 // Miniatura real do arquivo — o bucket é público, então a
                 // própria URL do anexo serve de preview.
@@ -182,17 +182,17 @@ function Cartao({
                 <img
                     src={url}
                     alt={nome}
-                    className="h-9 w-9 shrink-0 rounded object-cover border border-border transition-transform group-hover/abrir:scale-105"
+                    className="h-9 w-9 shrink-0 rounded object-cover border border-[#E6DDCD] dark:border-[#3d4a60] transition-transform group-hover/abrir:scale-105"
                 />
             ) : (
                 <Icone className={cn("w-5 h-5 shrink-0", cor)} />
             )}
 
             <div className="min-w-0 text-left">
-                <p className="max-w-[160px] truncate text-xs font-medium text-foreground">
+                <p className="max-w-[160px] truncate text-xs font-medium text-[#171614] dark:text-white">
                     {nome}
                 </p>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-[12px] text-[#676057] dark:text-[#94a3b8]">
                     {subindo ? "enviando..." : formatarBytes(tamanho)}
                 </p>
             </div>
@@ -200,7 +200,7 @@ function Cartao({
     );
 
     const classeAbrir =
-        "group/abrir flex min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50";
+        "group/abrir flex min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]";
 
     return (
         /* `max-w-full` + `min-w-0` no miolo: o cartão ENCOLHE até caber e o nome
@@ -210,8 +210,8 @@ function Cartao({
            que o Sheet de 320px do mobile. */
         <div
             className={cn(
-                "group/anexo relative flex max-w-full items-center gap-2 rounded-lg border bg-background px-2 py-1.5",
-                subindo ? "border-dashed border-border" : "border-border",
+                "group/anexo relative flex max-w-full items-center gap-2 rounded-lg border bg-white dark:bg-[#141c2c] px-2 py-1.5",
+                subindo ? "border-dashed border-[#E6DDCD] dark:border-[#3d4a60]" : "border-[#E6DDCD] dark:border-[#3d4a60]",
             )}
         >
             {!arquivo ? (
@@ -257,7 +257,7 @@ function Cartao({
                             rel="noopener noreferrer"
                             title="Baixar"
                             aria-label={`Baixar ${nome}`}
-                            className={cn(ACAO, "text-muted-foreground hover:text-foreground")}
+                            className={cn(ACAO, "text-[#676057] dark:text-[#94a3b8] hover:text-[#171614] dark:hover:text-white")}
                         >
                             <Download className="w-4 h-4" />
                         </a>
@@ -269,7 +269,7 @@ function Cartao({
                             onClick={onRemove}
                             aria-label={`Remover ${nome}`}
                             title="Remover"
-                            className={cn(ACAO, "text-muted-foreground hover:text-red-500")}
+                            className={cn(ACAO, "text-[#676057] dark:text-[#94a3b8] hover:text-red-500")}
                         >
                             <X className="w-4 h-4" />
                         </button>

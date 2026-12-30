@@ -286,8 +286,12 @@ test.describe("botões de vidro", () => {
         await page.keyboard.press("Escape");
         await page.getByText("Enviar e-mail para esta tag").click();
         const j = page.getByRole("dialog");
-        await j.getByPlaceholder("Assunto").fill("Passeios de março");
+        await j.getByLabel("Assunto").fill("Passeios de março");
         await j.locator("[contenteditable=true]").fill("Olá! Seguem os roteiros.");
+        await j.getByRole("button", { name: /^Enviar para \d+ leads$/ }).click();
+        // Voltar da conferência mostrava a mensagem vazia, com o texto antigo ainda valendo.
+        await j.getByRole("button", { name: "Voltar" }).click();
+        await expect(j.locator("[contenteditable=true]")).toHaveText("Olá! Seguem os roteiros.");
         await j.getByRole("button", { name: /^Enviar para \d+ leads$/ }).click();
         const trilho = j.getByRole("slider");
         await expect(trilho).toBeVisible();

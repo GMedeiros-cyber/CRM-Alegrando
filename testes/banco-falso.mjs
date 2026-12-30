@@ -37,7 +37,7 @@ function zerar() {
         ["teste/audio.ogg", { tipo: "audio/wav", corpo: silencio(2) }],
     ]);
     saidas = [];
-    regras = { recusar: [], quebrar: [], surdo: false, lento: 0 };
+    regras = { recusar: [], quebrar: [], surdo: false, lento: 0, atrasar: null };
     consultas = [];
 }
 zerar();
@@ -92,7 +92,7 @@ function partes(texto) { // "a.eq.1,b.in.(x,y)" respeitando parênteses
 const FORA = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
 function filtrar(linhas, q) {
     return linhas.filter((l) => [...q].every(([k, v]) => {
-        if (FORA.has(k)) return true;
+        if (FORA.has(k) || k.endsWith(".order")) return true; // "email_replies.order" ordena as linhas de dentro
         if (k === "or") return partes(v.slice(1, -1)).some((p) => { const i = p.indexOf("."); return teste(l, p.slice(0, i), p.slice(i + 1)); });
         return teste(l, k, v);
     }));
@@ -115,6 +115,8 @@ const LIGA = { label_id: "labels" };
 function escolher(l, select) {
     if (!select || select === "*") return l;
     return Object.fromEntries(partes(select.replace(/\s/g, "")).map((c) => {
+        const filhas = /^email_replies\((.*)\)$/.exec(c);
+        if (filhas) return ["email_replies", T.email_replies.filter((x) => x.email_send_id === l.id).sort((a, b) => (a.received_at < b.received_at ? -1 : 1)).map((x) => escolher(x, filhas[1]))];
         const m = /^(\w+):(\w+)\((.*)\)$/.exec(c);
         if (!m) return [c, l[c] ?? null];
         const alvo = T[LIGA[m[2]]].find((x) => x.id === l[m[2]]);
@@ -274,6 +276,7 @@ const servidor = http.createServer((q, r) => {
         try {
             if (q.method === "OPTIONS") return r.end();
             if (via.startsWith("/_teste/")) { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify(COMANDOS[via.slice(8)](corpo.length ? JSON.parse(corpo) : {}) ?? null)); }
+            if (regras.atrasar && `${q.method} ${via.slice(9)}`.includes(regras.atrasar.em)) await new Promise((ok) => setTimeout(ok, regras.atrasar.ms));
             if (via.startsWith("/rest/v1/")) return rest(q, r, url, corpo);
             if (via.startsWith("/zapi/") || via.startsWith("/n8n/")) {
                 const para = via.startsWith("/zapi/") ? "whatsapp" : "n8n";

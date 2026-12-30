@@ -33,7 +33,7 @@ export function TextoComLinks({ texto, className }: TextoComLinksProps) {
                         rel="noopener noreferrer"
                         // URL de Docs é enorme: sem o break-all ela empurra a
                         // largura do balão e estoura o painel.
-                        className="break-all text-brand-500 underline underline-offset-2 hover:text-brand-600 dark:text-brand-400 dark:hover:text-brand-300"
+                        className="break-all text-[#B23C0C] underline underline-offset-2 hover:text-[#8F2F08] dark:text-[#FF9A6E] dark:hover:text-[#FFB595]"
                         onClick={(e) => e.stopPropagation()}
                     >
                         {seg.valor}

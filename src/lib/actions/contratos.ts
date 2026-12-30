@@ -92,6 +92,9 @@ export type CamposContrato = z.infer<typeof camposSchema>;
 type Resultado = { ok: true; contrato: Contrato } | { ok: false; error: string };
 
 /** Nomes de coluna a partir dos campos validados. Só o que veio é escrito. */
+/** O motivo técnico, em inglês, fica no log do servidor. */
+const RECUSADO = "O banco não gravou o contrato. Tente de novo.";
+
 function paraLinha(c: CamposContrato): Record<string, unknown> {
     const l: Record<string, unknown> = {};
     if (c.dataPasseio !== undefined) l.data_passeio = c.dataPasseio;
@@ -110,9 +113,9 @@ function paraLinha(c: CamposContrato): Record<string, unknown> {
  * Contratos do lead, do passeio mais recente para o mais antigo — a mesma
  * ordem do índice `contratos_lead_data_idx`.
  */
-export async function listContratos(leadId: string): Promise<Contrato[]> {
+export async function listContratos(leadId: string): Promise<{ ok: true; contratos: Contrato[] } | { ok: false; error: string }> {
     await requireAuth();
-    if (!z.string().uuid().safeParse(leadId).success) return [];
+    if (!z.string().uuid().safeParse(leadId).success) return { ok: false, error: "Lead inválido." };
     const supabase = createServerSupabaseClient();
     const { data, error } = await supabase
         .from("contratos")
@@ -122,9 +125,10 @@ export async function listContratos(leadId: string): Promise<Contrato[]> {
         .order("created_at", { ascending: false });
     if (error) {
         console.error("[listContratos]", error.message);
-        return [];
+        // Lista vazia aqui faria a equipe criar um contrato que já existe.
+        return { ok: false, error: "Não deu para carregar os contratos." };
     }
-    return ((data ?? []) as unknown as LinhaContrato[]).map(paraContrato);
+    return { ok: true, contratos: ((data ?? []) as unknown as LinhaContrato[]).map(paraContrato) };
 }
 
 export async function createContrato(leadId: string, campos: CamposContrato): Promise<Resultado> {
@@ -142,7 +146,7 @@ export async function createContrato(leadId: string, campos: CamposContrato): Pr
     if (error) {
         console.error("[createContrato]", error.message);
         // 23503 = FK: o lead não existe (ou foi apagado entre abrir e salvar).
-        return { ok: false, error: error.code === "23503" ? "Lead não encontrado." : error.message };
+        return { ok: false, error: error.code === "23503" ? "Lead não encontrado." : RECUSADO };
     }
     return { ok: true, contrato: paraContrato(data as unknown as LinhaContrato) };
 }
@@ -165,7 +169,7 @@ export async function updateContrato(id: string, campos: CamposContrato): Promis
         .single();
     if (error) {
         console.error("[updateContrato]", error.message);
-        return { ok: false, error: error.message };
+        return { ok: false, error: RECUSADO };
     }
     return { ok: true, contrato: paraContrato(data as unknown as LinhaContrato) };
 }
@@ -177,7 +181,7 @@ export async function deleteContrato(id: string): Promise<{ ok: true } | { ok: f
     const { error } = await supabase.from("contratos").delete().eq("id", id);
     if (error) {
         console.error("[deleteContrato]", error.message);
-        return { ok: false, error: error.message };
+        return { ok: false, error: RECUSADO };
     }
     return { ok: true };
 }

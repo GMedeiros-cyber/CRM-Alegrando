@@ -24,16 +24,16 @@ export function Checkbox({
             <input
                 type="checkbox"
                 className={cn(
-                    "peer h-4 w-4 cursor-pointer appearance-none rounded-[4px] border-2 transition-colors",
-                    "border-[#A5B4FC] bg-white dark:border-[#4a5568] dark:bg-[#1e2536]",
-                    "checked:border-brand-500 checked:bg-brand-500",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40",
+                    "peer h-5 w-5 cursor-pointer appearance-none rounded-[7px] border-2 transition-colors",
+                    "border-[#C9BFAD] bg-white dark:border-[#64748b] dark:bg-[#1e2536]",
+                    "checked:border-[#171614] checked:bg-[#171614] dark:checked:border-white dark:checked:bg-white",
+                    "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#6D8BD9]",
                     "disabled:cursor-not-allowed disabled:opacity-40",
                 )}
                 {...props}
             />
             <Check
-                className="pointer-events-none absolute inset-0 m-auto h-3 w-3 text-white opacity-0 peer-checked:opacity-100"
+                className="pointer-events-none absolute inset-0 m-auto h-3.5 w-3.5 text-white opacity-0 dark:text-[#171614] peer-checked:opacity-100"
                 strokeWidth={3.5}
                 aria-hidden
             />

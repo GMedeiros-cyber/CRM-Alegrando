@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
  * do polegar; no computador, o centro. Foco preso, Esc e clique fora vêm do
  * Dialog do Radix: as janelas antigas, feitas à mão, não tinham nada disso.
  */
-export function Janela({ titulo, texto, onFechar, travada, largura = "sm:max-w-[420px]", rodape, children }: {
+export function Janela({ titulo, texto, onFechar, travada, largura = "sm:max-w-[420px]", rodape, guardas, children }: {
     titulo: string;
     texto?: string;
     onFechar: () => void;
@@ -17,6 +17,8 @@ export function Janela({ titulo, texto, onFechar, travada, largura = "sm:max-w-[
     travada?: boolean;
     largura?: string;
     rodape?: React.ReactNode;
+    /** Cliques e Esc que não são "fora": peças do editor que moram no body. */
+    guardas?: Pick<React.ComponentProps<typeof DialogContent>, "onPointerDownOutside" | "onInteractOutside" | "onFocusOutside" | "onEscapeKeyDown">;
     children: React.ReactNode;
 }) {
     return (
@@ -24,6 +26,7 @@ export function Janela({ titulo, texto, onFechar, travada, largura = "sm:max-w-[
             <DialogContent
                 showCloseButton={false}
                 {...(texto ? {} : { "aria-describedby": undefined })}
+                {...guardas}
                 className={cn(
                     "flex max-h-[88dvh] flex-col gap-0 overflow-hidden rounded-[28px] border-[#E6DDCD] bg-[#F6F1E7] p-0 dark:border-[#3d4a60] dark:bg-[#141c2c]",
                     "max-sm:bottom-0 max-sm:top-auto max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0",

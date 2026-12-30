@@ -3,7 +3,8 @@
 import { forwardRef, useRef } from "react";
 import { Loader2, Paperclip } from "lucide-react";
 import { EmojiPickerInput } from "@/components/conversas/emoji-picker-input";
-import { RichTextEditor, type RichTextEditorHandle } from "./rich-text-editor";
+import { cn } from "@/lib/utils";
+import { FERRAMENTA, RichTextEditor, type RichTextEditorHandle } from "./rich-text-editor";
 import { AttachmentTray } from "./attachment-tray";
 import { DrivePickerButton } from "./drive-picker-button";
 import { ACCEPT_ATTR } from "@/lib/email/attachments";
@@ -64,7 +65,7 @@ export const EmailBodyEditor = forwardRef<RichTextEditorHandle, EmailBodyEditorP
                                 onClick={() => fileInputRef.current?.click()}
                                 title="Anexar arquivo"
                                 aria-label="Anexar arquivo"
-                                className="p-1.5 rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                                className={cn(FERRAMENTA, "text-[#171614] hover:bg-[#F6F1E7] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347]")}
                             >
                                 {anexos.uploading ? (
                                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -72,8 +73,9 @@ export const EmailBodyEditor = forwardRef<RichTextEditorHandle, EmailBodyEditorP
                                     <Paperclip className="w-4 h-4" />
                                 )}
                             </button>
-                            <DrivePickerButton onAttach={anexos.adicionar} onError={onError} />
+                            <DrivePickerButton onAttach={anexos.adicionar} onError={onError} className={cn(FERRAMENTA, "hover:bg-[#F6F1E7] disabled:opacity-50 dark:hover:bg-[#2d3347]")} />
                             <EmojiPickerInput
+                                triggerClassName={cn(FERRAMENTA, "text-[#171614] hover:bg-[#F6F1E7] dark:text-[#cbd5e1] dark:hover:bg-[#2d3347]")}
                                 onEmojiSelect={(emoji) => editorRef.current?.insertText(emoji)}
                             />
                         </>

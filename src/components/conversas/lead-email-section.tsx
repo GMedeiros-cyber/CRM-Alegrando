@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Loader2, Mail, RefreshCw, Send } from "lucide-react";
+import { Loader2, Mail, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase/client";
 import {
@@ -16,6 +16,7 @@ import {
 import { isValidEmail } from "@/lib/email/format";
 import { EmailComposeModal } from "@/components/emails/email-compose-modal";
 import { EmailConversationItem } from "@/components/emails/email-conversation";
+import { Bloco, BOTAO, BOTAO_FORTE, ICONE, TEXTO_MUDO } from "./ficha/partes";
 
 /**
  * Rede de segurança, não o mecanismo principal.
@@ -40,6 +41,8 @@ export interface LeadEmailSectionProps {
      * sem esperar o próximo carregamento da lista.
      */
     onLidoLocal?: (quantidade: number) => void;
+    /** Leva ao campo de e-mail da ficha. Sem ele, o canal não tem o campo. */
+    onAdicionar?: () => void;
 }
 
 /**
@@ -57,6 +60,7 @@ export function LeadEmailSection({
     emails,
     onToast,
     onLidoLocal,
+    onAdicionar,
 }: LeadEmailSectionProps) {
     const hasEmail = EMAIL_FIELD_ORDER.some((key) => {
         const value = (emails[key] || "").trim();
@@ -66,6 +70,8 @@ export function LeadEmailSection({
     const [composeOpen, setComposeOpen] = useState(false);
     const [conversas, setConversas] = useState<EmailConversation[]>([]);
     const [carregando, setCarregando] = useState(true);
+    // Falha não é "nenhum e-mail": a lista vazia diria que a escola nunca respondeu.
+    const [falhou, setFalhou] = useState(false);
     const [atualizando, setAtualizando] = useState(false);
 
     // Guarda a chamada em voo pra um clique repetido no refresh não empilhar
@@ -100,7 +106,9 @@ export function LeadEmailSection({
                     pendente.current = false;
                     try {
                         setConversas(await listLeadEmailConversations(telefone, canal));
+                        setFalhou(false);
                     } catch {
+                        setFalhou(true);
                         aoFalhar?.();
                     }
                 } while (pendente.current);
@@ -208,118 +216,52 @@ export function LeadEmailSection({
     }
 
     async function apagar(sendIds: string[]) {
-        const res = await deleteEmailConversation(sendIds);
+        const res = await deleteEmailConversation(sendIds).catch(() => ({ ok: false as const, error: "Não deu para apagar. Confira a internet e tente de novo." }));
         onToast(
             res.ok
-                ? {
-                      type: "success",
-                      text: res.eraAgendado ? "Agendamento cancelado" : "Conversa removida",
-                  }
+                ? { type: "success", text: res.eraAgendado ? "Envio cancelado" : "Conversa apagada" }
                 : { type: "error", text: res.error },
         );
         void buscar();
     }
 
-    function focusEmailField() {
-        const el = document.getElementById("lead-field-email");
-        if (!el) return;
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        (el as HTMLInputElement).focus({ preventScroll: true });
-    }
-
-    const totalNaoLidas = conversas.reduce((soma, c) => soma + c.unreadCount, 0);
-
     return (
-        <div className="pt-4 border-t border-[#C7D2FE] dark:border-[#3d4a60]/60">
-            <div className="flex items-center gap-1.5 mb-3">
-                <Mail className="w-3.5 h-3.5 text-brand-400/70" />
-                <h4 className="text-xs font-semibold text-[#37352F] dark:text-[#cbd5e1] tracking-tight flex-1">
-                    E-mail
-                    {totalNaoLidas > 0 && (
-                        <span className="ml-1.5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                            {totalNaoLidas}
-                        </span>
-                    )}
-                </h4>
-                <button
-                    type="button"
-                    onClick={atualizarAgora}
-                    disabled={atualizando}
-                    title="Atualizar e-mails"
-                    aria-label="Atualizar e-mails"
-                    className="p-1.5 rounded-lg text-[#6366F1] dark:text-[#94a3b8] hover:bg-[#E0E7FF] dark:hover:bg-[#2d3347] transition-colors disabled:opacity-60"
-                >
-                    <RefreshCw className={cn("w-3.5 h-3.5", atualizando && "animate-spin")} />
+        <>
+            <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setComposeOpen(true)} disabled={!hasEmail} className={cn(BOTAO_FORTE, "h-11 flex-1 text-[13.5px] [@media(hover:none)]:h-11")}>
+                    <Mail className="h-4 w-4" />Escrever e-mail
                 </button>
-                {hasEmail && (
-                    <button
-                        type="button"
-                        onClick={() => setComposeOpen(true)}
-                        title="Enviar e-mail"
-                        aria-label="Enviar e-mail"
-                        className="p-1.5 rounded-lg text-orange-500 hover:text-orange-400 hover:bg-orange-500/10 transition-colors"
-                    >
-                        <Send className="w-4 h-4" />
-                    </button>
-                )}
+                <button type="button" onClick={atualizarAgora} disabled={atualizando} title="Atualizar e-mails" aria-label="Atualizar e-mails" className={cn(ICONE, "h-11 w-11 bg-white dark:bg-[#1e2536] [@media(hover:none)]:h-11 [@media(hover:none)]:w-11")}>
+                    <RefreshCw className={cn("h-4 w-4", atualizando && "animate-spin")} />
+                </button>
             </div>
 
             {!hasEmail && (
-                <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[#EEF2FF] dark:bg-[#1e2536]/60 border border-[#C7D2FE] dark:border-[#3d4a60]">
-                    <AlertCircle className="w-3.5 h-3.5 text-[#6366F1] dark:text-[#94a3b8] shrink-0 mt-0.5" />
-                    <p className="text-[11px] text-[#6366F1] dark:text-[#94a3b8] leading-relaxed">
-                        Nenhum e-mail cadastrado
-                        {canal !== "festas" && (
-                            <>
-                                {" — "}
-                                <button
-                                    type="button"
-                                    onClick={focusEmailField}
-                                    className="font-semibold text-brand-400 hover:text-brand-300 underline underline-offset-2 transition-colors"
-                                >
-                                    adicionar
-                                </button>
-                            </>
-                        )}
-                    </p>
-                </div>
+                <Bloco titulo="Nenhum e-mail cadastrado" acao={onAdicionar && <button type="button" onClick={onAdicionar} className={BOTAO}>Adicionar</button>}>
+                    {!onAdicionar && <p className={TEXTO_MUDO}>Este canal não guarda e-mail.</p>}
+                </Bloco>
             )}
 
-            <div className="mt-3">
-                <div className="flex items-center gap-1.5 mb-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#6366F1] dark:text-[#94a3b8]">
-                        Conversas
-                    </span>
-                    {conversas.length > 0 && (
-                        <span className="text-[10px] bg-[#E0E7FF] dark:bg-[#2d3347]/80 text-[#6366F1] dark:text-[#94a3b8] px-1.5 py-0.5 rounded-full font-medium">
-                            {conversas.length}
-                        </span>
-                    )}
-                </div>
-
-                {carregando ? (
-                    <div className="flex justify-center py-2">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6366F1] dark:text-[#94a3b8]" />
-                    </div>
-                ) : conversas.length === 0 ? (
-                    <p className="text-[11px] italic text-[#9B9A97] dark:text-[#64748b]">
-                        Nenhum e-mail enviado ainda.
-                    </p>
-                ) : (
-                    <div className="space-y-1 max-h-[420px] overflow-y-auto pr-0.5">
-                        {conversas.map((conversa) => (
-                            <EmailConversationItem
-                                key={conversa.id}
-                                conversa={conversa}
-                                onRead={marcarLidas}
-                                onDelete={(ids) => void apagar(ids)}
-                                onReplied={() => void buscar()}
-                                onToast={onToast}
-                            />
-                        ))}
-                    </div>
-                )}
-            </div>
+            {carregando ? (
+                <div role="status" aria-label="Carregando os e-mails" className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-[#FF6B2C]" /></div>
+            ) : conversas.length > 0 ? (
+                conversas.map((conversa) => (
+                    <EmailConversationItem
+                        key={conversa.id}
+                        conversa={conversa}
+                        onRead={marcarLidas}
+                        onDelete={(ids) => void apagar(ids)}
+                        onReplied={() => void buscar()}
+                        onToast={onToast}
+                    />
+                ))
+            ) : falhou ? (
+                <Bloco titulo="Não deu para carregar" acao={<button type="button" onClick={atualizarAgora} className={BOTAO}>Tentar de novo</button>}>
+                    <p className={TEXTO_MUDO}>Os e-mails continuam guardados.</p>
+                </Bloco>
+            ) : hasEmail && (
+                <p className={cn(TEXTO_MUDO, "px-1 py-3 text-center")}>Nenhum e-mail trocado ainda.</p>
+            )}
 
             <EmailComposeModal
                 open={composeOpen}
@@ -328,6 +270,6 @@ export function LeadEmailSection({
                 onToast={onToast}
                 onSent={() => void buscar()}
             />
-        </div>
+        </>
     );
 }

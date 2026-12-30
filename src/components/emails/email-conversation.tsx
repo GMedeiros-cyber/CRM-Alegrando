@@ -24,12 +24,16 @@ import { TextoComLinks } from "./texto-com-links";
 import { EmailBodyEditor } from "./email-body-editor";
 import { useEmailAttachments } from "./use-email-attachments";
 import type { EmailConversation, EmailThreadMessage } from "@/lib/types/email";
+import { FOCO } from "@/components/ui/janela";
+import { BOTAO, BOTAO_FORTE, Confirmar, ICONE } from "@/components/conversas/ficha/partes";
+
+const PEQUENO = cn("flex min-h-8 items-center gap-1 rounded-[10px] px-2 text-[12.5px] font-bold text-[#171614] hover:bg-black/5 dark:text-white dark:hover:bg-white/10 [@media(hover:none)]:min-h-10", FOCO);
 
 const STATUS_UI = {
-    sent: { icon: <CheckCircle2 className="w-3 h-3" />, text: "Enviado", className: "text-emerald-500 dark:text-emerald-400" },
-    failed: { icon: <X className="w-3 h-3" />, text: "Falhou", className: "text-red-500 dark:text-red-400" },
-    pending: { icon: <Clock className="w-3 h-3" />, text: "Na fila", className: "text-amber-500 dark:text-amber-400" },
-    scheduled: { icon: <CalendarClock className="w-3 h-3" />, text: "Programado", className: "text-brand-500 dark:text-brand-400" },
+    sent: { icon: <CheckCircle2 className="h-3.5 w-3.5" />, text: "Enviado", className: "text-[#2F6B4A] dark:text-[#7BD1A0]" },
+    failed: { icon: <X className="h-3.5 w-3.5" />, text: "Falhou", className: "text-[#B3261E] dark:text-[#FFB4AB]" },
+    pending: { icon: <Clock className="h-3.5 w-3.5" />, text: "Na fila", className: "text-[#676057] dark:text-[#94a3b8]" },
+    scheduled: { icon: <CalendarClock className="h-3.5 w-3.5" />, text: "Programado", className: "text-[#B23C0C] dark:text-[#FF9A6E]" },
 } as const;
 
 function formatarData(iso: string): string {
@@ -91,124 +95,51 @@ export function EmailConversationItem({
     if (confirmando) {
         const agendado = conversa.status === "scheduled";
         return (
-            <div className="px-2 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30">
-                <p className="text-[10px] font-medium text-red-500 dark:text-red-400 leading-snug">
-                    {agendado
-                        ? "Cancelar este envio agendado? Ele não será mais disparado."
-                        : "Remover esta conversa do histórico?"}
-                </p>
-                {!agendado && (
-                    <p className="mt-0.5 text-[9px] text-[#6366F1] dark:text-[#94a3b8] leading-snug">
-                        Apaga só o registro aqui no CRM — o que já foi entregue continua
-                        na caixa de quem recebeu.
-                    </p>
-                )}
-                <div className="flex gap-1.5 mt-1.5">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setConfirmando(false);
-                            onDelete(
-                                conversa.messages
-                                    .filter((m) => m.direcao === "enviado")
-                                    .map((m) => m.id),
-                            );
-                        }}
-                        className="flex-1 px-2 py-1 rounded-md bg-red-500 text-white text-[10px] font-semibold hover:bg-red-600 transition-colors"
-                    >
-                        {agendado ? "Cancelar envio" : "Remover"}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setConfirmando(false)}
-                        className="flex-1 px-2 py-1 rounded-md bg-[#E0E7FF] dark:bg-[#2d3347] text-[10px] font-semibold text-[#191918] dark:text-white hover:bg-[#C7D2FE] dark:hover:bg-[#3d4a60] transition-colors"
-                    >
-                        Voltar
-                    </button>
-                </div>
+            <div className="rounded-[20px] bg-white p-3.5 dark:bg-[#1e2536]">
+                <Confirmar
+                    perigo
+                    sim={agendado ? "Cancelar o envio" : "Apagar do CRM"}
+                    pergunta={agendado
+                        ? <>Cancelar o envio programado de <b>{conversa.subject}</b>?</>
+                        : <>Apagar <b>{conversa.subject}</b> do histórico? Some só daqui: o que já foi entregue continua com quem recebeu.</>}
+                    onNao={() => setConfirmando(false)}
+                    onSim={() => {
+                        setConfirmando(false);
+                        onDelete(conversa.messages.filter((m) => m.direcao === "enviado").map((m) => m.id));
+                    }}
+                />
             </div>
         );
     }
 
     return (
-        <div
-            className={cn(
-                "rounded-lg border transition-colors",
-                temNaoLida
-                    ? "border-emerald-500/50 bg-emerald-500/5"
-                    : "border-[#C7D2FE] dark:border-[#3d4a60]/60 bg-[#EEF2FF] dark:bg-[#1e2536]/60",
-            )}
-        >
+        <div className="rounded-[20px] bg-white dark:bg-[#1e2536]">
             {/* ---- cabeçalho da conversa ---- */}
-            <div className="group/conversa flex items-start gap-1.5 px-2 py-1.5">
+            <div className="flex items-start gap-1 p-1.5">
                 <button
                     type="button"
                     onClick={alternar}
                     aria-expanded={aberta}
-                    className="flex flex-1 min-w-0 items-start gap-1.5 text-left"
+                    className={cn("flex min-w-0 flex-1 items-start gap-2 rounded-[15px] p-2 text-left transition-colors hover:bg-[#F6F1E7] dark:hover:bg-[#2d3347]", FOCO)}
                 >
-                    <ChevronDown
-                        className={cn(
-                            "mt-0.5 h-3 w-3 shrink-0 text-[#6366F1] dark:text-[#94a3b8] transition-transform",
-                            aberta && "rotate-180",
-                        )}
-                    />
-                    <div className="min-w-0 flex-1">
-                        <p
-                            className={cn(
-                                "truncate text-[11px] text-[#191918] dark:text-white",
-                                temNaoLida ? "font-bold" : "font-medium",
+                    <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                            <span className={cn("min-w-0 truncate text-[13.5px] text-[#171614] dark:text-white", temNaoLida ? "font-extrabold" : "font-semibold")}>{conversa.subject}</span>
+                            {temNaoLida && (
+                                <span aria-label={conversa.unreadCount === 1 ? "1 resposta nova" : `${conversa.unreadCount} respostas novas`} className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#FF6B2C] px-1 text-[11.5px] font-extrabold text-[#171614]">{conversa.unreadCount}</span>
                             )}
-                        >
-                            {conversa.subject}
-                        </p>
-                        <p className="truncate text-[10px] text-[#6366F1] dark:text-[#94a3b8]">
-                            {conversa.recipientEmail}
-                            {recebidas.length > 0 && (
-                                <span className="ml-1 whitespace-nowrap">
-                                    · {recebidas.length}{" "}
-                                    {recebidas.length === 1 ? "resposta" : "respostas"}
-                                </span>
-                            )}
-                        </p>
-                        {conversa.status === "failed" && conversa.error && (
-                            <p className="text-[9px] text-red-400/90 leading-snug break-words">
-                                {conversa.error}
-                            </p>
-                        )}
-                    </div>
+                        </span>
+                        <span className="block truncate text-[12.5px] leading-[18px] text-[#676057] dark:text-[#94a3b8]">{conversa.recipientEmail}</span>
+                        <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[12.5px] leading-[18px] text-[#676057] dark:text-[#94a3b8]">
+                            <span className={cn("flex items-center gap-1 font-semibold", status.className)}>{status.icon}{status.text}</span>
+                            <span className="tabular-nums">{formatarData(conversa.lastActivityAt)}</span>
+                            {recebidas.length > 0 && <span>{recebidas.length} {recebidas.length === 1 ? "resposta" : "respostas"}</span>}
+                        </span>
+                        {conversa.status === "failed" && conversa.error && <span className="block break-words text-[12.5px] leading-[18px] text-[#B3261E] dark:text-[#FFB4AB]">{conversa.error}</span>}
+                    </span>
+                    <ChevronDown className={cn("mt-0.5 h-4 w-4 shrink-0 text-[#676057] transition-transform dark:text-[#94a3b8]", aberta && "rotate-180")} />
                 </button>
-
-                <div className="shrink-0 flex items-center gap-1">
-                    <div className="text-right">
-                        <span
-                            className={cn(
-                                "flex items-center justify-end gap-1 text-[10px] font-semibold",
-                                status.className,
-                            )}
-                        >
-                            {status.icon}
-                            {status.text}
-                        </span>
-                        <span className="text-[9px] text-[#9B9A97] dark:text-[#64748b]">
-                            {formatarData(conversa.lastActivityAt)}
-                        </span>
-                    </div>
-                    {temNaoLida && (
-                        <span className="min-w-[16px] rounded-full bg-emerald-500 px-1 text-center text-[10px] font-bold leading-4 text-white">
-                            {conversa.unreadCount}
-                        </span>
-                    )}
-                    <button
-                        type="button"
-                        onClick={() => setConfirmando(true)}
-                        title="Remover conversa"
-                        aria-label="Remover conversa"
-                        className="p-1 rounded text-[#9B9A97] dark:text-[#64748b] transition-opacity hover:text-red-500 opacity-100 md:opacity-0 md:group-hover/conversa:opacity-100 md:group-focus-within/conversa:opacity-100 md:focus-visible:opacity-100"
-                    >
-                        <Trash2 className="w-3 h-3" />
-                    </button>
-                </div>
+                <button type="button" onClick={() => setConfirmando(true)} title={conversa.status === "scheduled" ? "Cancelar o envio" : "Apagar do histórico"} aria-label={`${conversa.status === "scheduled" ? "Cancelar o envio" : "Apagar do histórico"}: ${conversa.subject}`} className={cn(ICONE, "mt-1")}><Trash2 className="h-4 w-4" /></button>
             </div>
 
             {/* ---- a troca ----
@@ -219,7 +150,7 @@ export function EmailConversationItem({
             {jaAbriu && (
                 <div
                     className={cn(
-                        "border-t border-[#C7D2FE] dark:border-[#3d4a60]/60 px-2 py-2 space-y-1.5",
+                        "space-y-2 px-3 pb-3",
                         !aberta && "hidden",
                     )}
                 >
@@ -234,9 +165,8 @@ export function EmailConversationItem({
                             onToast={onToast}
                         />
                     ) : (
-                        <p className="pt-1 text-[10px] italic text-[#9B9A97] dark:text-[#64748b]">
-                            Sem resposta da escola ainda — quando ela responder, dá pra
-                            responder por aqui.
+                        <p className="px-1 text-[12.5px] leading-[18px] text-[#676057] dark:text-[#94a3b8]">
+                            Sem resposta ainda. Quando chegar, dá para responder por aqui.
                         </p>
                     )}
                 </div>
@@ -247,9 +177,9 @@ export function EmailConversationItem({
 
 /**
  * Altura em que o corpo passa a ser recolhido — cerca de 7 linhas no tamanho
- * usado aqui (11px com leading-snug).
+ * usado aqui (13px com entrelinha de 19).
  */
-const MAX_ALTURA_CORPO = 108;
+const MAX_ALTURA_CORPO = 136;
 
 /**
  * O corpo da mensagem, recolhido quando é longo demais.
@@ -296,7 +226,7 @@ function CorpoRecolhivel({ texto }: { texto: string }) {
             >
                 <TextoComLinks
                     texto={texto}
-                    className="mt-0.5 text-[11px] leading-snug text-[#191918] dark:text-[#cbd5e1]"
+                    className="mt-1 text-[13px] leading-[19px] text-[#171614] dark:text-[#e2e8f0]"
                 />
             </div>
 
@@ -316,10 +246,10 @@ function CorpoRecolhivel({ texto }: { texto: string }) {
                             );
                         }
                     }}
-                    className="mt-0.5 flex min-h-[24px] items-center gap-1 rounded px-1.5 py-1 text-[9px] font-semibold text-brand-500 dark:text-brand-400 hover:bg-black/5 dark:hover:bg-white/5"
+                    className={cn(PEQUENO, "-ml-2 mt-1")}
                 >
                     <ChevronDown
-                        className={cn("h-2.5 w-2.5 shrink-0 transition-transform", expandido && "rotate-180")}
+                        className={cn("h-3.5 w-3.5 shrink-0 transition-transform", expandido && "rotate-180")}
                     />
                     {expandido ? "Mostrar menos" : "Mostrar mensagem inteira"}
                 </button>
@@ -373,35 +303,27 @@ function MensagemDaThread({ msg }: { msg: EmailThreadMessage }) {
     return (
         <div
             className={cn(
-                "rounded-md border px-2 py-1.5",
+                "rounded-[16px] px-3 py-2.5",
                 msg.devolucao
-                    ? "border-red-500/40 bg-red-500/10"
+                    ? "bg-[#FBE3E0] dark:bg-[#4a2323]"
                     : enviada
-                      ? "border-[#C7D2FE] dark:border-[#3d4a60]/60 bg-background/60"
-                      : msg.readAt === null
-                        ? "border-emerald-500/40 bg-emerald-500/10"
-                        : "border-emerald-500/25 bg-emerald-500/5",
+                      ? "ml-4 bg-[#FFE7DB] dark:bg-[#5a3322]"
+                      : cn("mr-4 bg-[#F6F1E7] dark:bg-[#141c2c]", msg.readAt === null && "ring-2 ring-[#FF6B2C]"),
             )}
         >
             <div className="flex items-baseline gap-1.5">
-                {msg.devolucao ? (
-                    <AlertTriangle className="h-3 w-3 shrink-0 self-center text-red-500 dark:text-red-400" />
-                ) : enviada ? (
-                    <Send className="h-3 w-3 shrink-0 self-center text-orange-500" />
-                ) : (
-                    <CornerDownLeft className="h-3 w-3 shrink-0 self-center text-emerald-600 dark:text-emerald-400" />
-                )}
+                {msg.devolucao && <AlertTriangle className="h-3.5 w-3.5 shrink-0 self-center text-[#B3261E] dark:text-[#FFB4AB]" />}
                 <span
                     className={cn(
-                        "truncate text-[10px] font-bold",
+                        "truncate text-[12.5px] font-bold",
                         msg.devolucao
-                            ? "text-red-600 dark:text-red-400"
-                            : "text-[#191918] dark:text-white",
+                            ? "text-[#8C1D18] dark:text-[#FFB4AB]"
+                            : "text-[#171614] dark:text-white",
                     )}
                 >
                     {msg.devolucao ? "Não entregue" : msg.autor}
                 </span>
-                <span className="ml-auto shrink-0 text-[9px] text-[#9B9A97] dark:text-[#64748b]">
+                <span className="ml-auto shrink-0 text-[12px] tabular-nums text-[#676057] dark:text-[#cbd5e1]">
                     {formatarData(msg.at)}
                 </span>
             </div>
@@ -424,7 +346,7 @@ function MensagemDaThread({ msg }: { msg: EmailThreadMessage }) {
                 antes o corpo do que a equipe mandou nem aparecia, e a conversa
                 ficava com metade das falas em branco. */}
             {enviada && msg.status !== "sent" && (
-                <p className="mt-0.5 text-[9px] italic text-[#6366F1] dark:text-[#94a3b8]">
+                <p className="mt-1 text-[12.5px] text-[#676057] dark:text-[#cbd5e1]">
                     {msg.status === "failed"
                         ? msg.error || "Falha no envio"
                         : msg.status === "scheduled"
@@ -442,16 +364,16 @@ function MensagemDaThread({ msg }: { msg: EmailThreadMessage }) {
                         type="button"
                         onClick={() => setMostrarCitacao((v) => !v)}
                         aria-expanded={mostrarCitacao}
-                        className="mt-1 flex min-h-[24px] items-center gap-1 rounded px-1.5 py-1 text-[9px] font-semibold text-[#6366F1] dark:text-[#94a3b8] hover:bg-black/5 dark:hover:bg-white/5"
+                        className={cn(PEQUENO, "-ml-2 mt-1")}
                     >
-                        <Quote className="h-2.5 w-2.5 shrink-0" />
+                        <Quote className="h-3.5 w-3.5 shrink-0" />
                         {mostrarCitacao ? "Ocultar" : "Ver"} histórico citado
                     </button>
                     {mostrarCitacao && (
-                        <div className="mt-1 max-h-40 overflow-y-auto border-l-2 border-[#C7D2FE] dark:border-[#3d4a60] pl-2">
+                        <div className="mt-1 max-h-40 overflow-y-auto border-l-2 border-[#E6DDCD] dark:border-[#3d4a60] pl-2">
                             <TextoComLinks
                                 texto={citacao}
-                                className="text-[10px] leading-snug text-[#9B9A97] dark:text-[#64748b]"
+                                className="text-[12px] leading-snug text-[#676057] dark:text-[#94a3b8]"
                             />
                         </div>
                     )}
@@ -459,7 +381,7 @@ function MensagemDaThread({ msg }: { msg: EmailThreadMessage }) {
             )}
 
             {msg.attachments.length > 0 && (
-                <div className="mt-1 -mx-2 -mb-1.5">
+                <div className="-mx-3 -mb-2.5 mt-1.5">
                     <AttachmentTray
                         attachments={msg.attachments}
                         uploading={[]}
@@ -478,7 +400,7 @@ function MensagemDaThread({ msg }: { msg: EmailThreadMessage }) {
                 logo abaixo: um diz "está vindo", o outro diz "não veio". Se os
                 dois se parecessem, a bolha mentiria em metade dos casos. */}
             {esperandoAnexo > 0 && (
-                <p className="mt-1 flex items-center gap-1 text-[10px] text-[#9B9A97] dark:text-[#64748b]">
+                <p className="mt-1 flex items-center gap-1 text-[12px] text-[#676057] dark:text-[#94a3b8]">
                     <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
                     {esperandoAnexo === 1
                         ? "Carregando 1 anexo…"
@@ -490,7 +412,7 @@ function MensagemDaThread({ msg }: { msg: EmailThreadMessage }) {
                 conversa nem sabe que havia arquivo. Discreto de propósito: é
                 aviso, não alarme. */}
             {anexosPerdidos > 0 && (
-                <p className="mt-1 flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
+                <p className="mt-1 flex items-center gap-1 text-[12.5px] font-semibold text-[#8A4B08] dark:text-[#FFC48A]">
                     <AlertTriangle className="h-3 w-3 shrink-0" />
                     {anexosPerdidos === 1
                         ? "1 anexo não pôde ser carregado"
@@ -566,7 +488,7 @@ function RespostaInline({
                 <button
                     type="button"
                     onClick={() => setAberto(true)}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C7D2FE] dark:border-[#3d4a60] bg-background px-3 py-1.5 text-[11px] font-semibold text-[#6366F1] dark:text-[#94a3b8] transition-colors hover:border-brand-500/50 hover:text-brand-500 dark:hover:text-brand-400"
+                    className={cn(BOTAO, "w-full")}
                 >
                     <CornerDownLeft className="h-3.5 w-3.5" />
                     Responder
@@ -574,7 +496,7 @@ function RespostaInline({
                         tela — sem este aviso a resposta pela metade parece
                         perdida. */}
                     {temRascunho && (
-                        <span className="rounded-full bg-brand-500 px-1.5 text-[9px] font-bold text-white">
+                        <span className="rounded-full bg-[#FF6B2C] px-2 text-[12px] font-bold text-[#171614]">
                             rascunho
                         </span>
                     )}
@@ -589,13 +511,13 @@ function RespostaInline({
                     anexos={anexos}
                     onChange={setCorpo}
                     onError={setErro}
-                    placeholder="Responder nesta conversa..."
+                    placeholder="Responder nesta conversa"
                     containerClassName="max-h-[320px]"
                     bodyClassName="min-h-[56px]"
                 />
 
                 {erro && (
-                    <p className="rounded-md bg-red-500/10 px-2 py-1 text-[10px] leading-snug text-red-500 dark:text-red-400">
+                    <p role="alert" className="rounded-[12px] bg-[#FBE3E0] px-2.5 py-2 text-[12.5px] leading-[18px] text-[#8C1D18] dark:bg-[#4a2323] dark:text-[#FFB4AB]">
                         {erro}
                     </p>
                 )}
@@ -611,7 +533,7 @@ function RespostaInline({
                             onClick={() => setAberto(false)}
                             disabled={enviando}
                             title="Recolher sem apagar o que já foi escrito"
-                            className="rounded-lg border border-[#C7D2FE] dark:border-[#3d4a60] px-2 py-1.5 text-[11px] font-semibold text-[#6366F1] dark:text-[#94a3b8] transition-colors hover:bg-[#E0E7FF] dark:hover:bg-[#2d3347] disabled:opacity-40"
+                            className={BOTAO}
                         >
                             Recolher
                         </button>
@@ -622,7 +544,7 @@ function RespostaInline({
                                 disabled={enviando}
                                 title="Descartar o rascunho"
                                 aria-label="Descartar o rascunho"
-                                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9B9A97] dark:text-[#64748b] transition-colors hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
+                                className={ICONE}
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -632,14 +554,14 @@ function RespostaInline({
                         type="button"
                         onClick={enviar}
                         disabled={!podeEnviar}
-                        className="ml-auto flex items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-40"
+                        className={cn(BOTAO_FORTE, "ml-auto bg-[#FF6B2C] text-[#171614] hover:bg-[#FF8350] dark:bg-[#FF6B2C] dark:hover:bg-[#FF8350]")}
                     >
                         {enviando ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                             <Send className="h-3.5 w-3.5" />
                         )}
-                        {enviando ? "Enviando..." : "Responder"}
+                        {enviando ? "Enviando" : "Enviar resposta"}
                     </button>
                 </div>
             </div>

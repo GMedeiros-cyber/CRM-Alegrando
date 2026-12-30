@@ -1,26 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import {
-    AlertCircle,
-    ArrowLeft,
-    CalendarClock,
-    ChevronDown,
-    Loader2,
-    Search,
-    Send,
-    X,
-} from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { AlertCircle, ArrowLeft, CalendarClock, Loader2, Search, Send, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DatePicker } from "@/components/ui/date-picker";
-import { TimePicker } from "@/components/ui/time-picker";
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog";
+import { BOTAO_NEUTRO, BOTAO_PRINCIPAL, CAMPO, FOCO, Janela, Rotulo } from "@/components/ui/janela";
 import { EmailChips } from "./email-chips";
 import { isGooglePickerOpen } from "./drive-picker-button";
 import { ignorarSeForPortalDeEmail } from "./portal-guards";
@@ -76,25 +59,19 @@ export interface EmailComposeModalProps {
     onSent?: () => void;
 }
 
+const GUARDAS = {
+    onPointerDownOutside: ignorarSeForPortalDeEmail,
+    onInteractOutside: ignorarSeForPortalDeEmail,
+    onFocusOutside: ignorarSeForPortalDeEmail,
+    // Esc com o Picker aberto é pra fechar o Picker, não a composição inteira.
+    onEscapeKeyDown: (e: KeyboardEvent) => { if (isGooglePickerOpen()) e.preventDefault(); },
+};
+const FRACO = "text-[13px] text-[#676057] dark:text-[#94a3b8]";
+const HOJE = () => new Date().toLocaleDateString("sv-SE");
+
+/** Desmonta ao fechar: cada composição começa do zero. */
 export function EmailComposeModal(props: EmailComposeModalProps) {
-    return (
-        <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-            <DialogContent
-                className="sm:max-w-2xl max-h-[92vh] flex flex-col gap-3 overflow-hidden"
-                onPointerDownOutside={ignorarSeForPortalDeEmail}
-                onInteractOutside={ignorarSeForPortalDeEmail}
-                onFocusOutside={ignorarSeForPortalDeEmail}
-                onEscapeKeyDown={(e) => {
-                    // Esc com o Picker aberto é pra fechar o Picker, não a
-                    // composição inteira.
-                    if (isGooglePickerOpen()) e.preventDefault();
-                }}
-            >
-                {/* Desmonta ao fechar: cada composição começa do zero. */}
-                <ComposeForm {...props} />
-            </DialogContent>
-        </Dialog>
-    );
+    return props.open ? <ComposeForm {...props} /> : null;
 }
 
 function humanSize(bytes: number): string {
@@ -126,6 +103,7 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
     const [scheduleTime, setScheduleTime] = useState("09:00");
 
     const [view, setView] = useState<"compose" | "confirm">("compose");
+    const [descartando, setDescartando] = useState(false);
     const [error, setError] = useState("");
     const [enviandoSo, startSending] = useTransition();
     const [enviandoMassa, setEnviandoMassa] = useState(false);
@@ -260,13 +238,14 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
         return Number.isNaN(iso.getTime()) ? null : iso.toISOString();
     }, [scheduleOpen, scheduleDate, scheduleTime]);
 
+    const jaPassou = !!scheduledFor && scheduledFor <= new Date().toISOString();
     const recipientCount = target.mode === "lead" ? (fields.length > 0 ? 1 : 0) : selectedIds.length;
     const canSend =
         recipientCount > 0 &&
         subject.trim().length > 0 &&
         !isEditorEmpty(body) &&
         !uploading &&
-        (!scheduleOpen || Boolean(scheduledFor));
+        (!scheduleOpen || (Boolean(scheduledFor) && !jaPassou));
 
     /** Devolve se foi. O "arraste para enviar" precisa saber para voltar ao começo. */
     async function enviar(): Promise<boolean> {
@@ -342,154 +321,92 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
           ? "Enviar"
           : `Enviar para ${recipientCount} ${recipientCount === 1 ? "lead" : "leads"}`;
 
-    // ---------------------------------------------------------------- CONFIRM
-    if (view === "confirm" && target.mode === "tags") {
-        const selectedLabels = target.availableLabels.filter((l) =>
-            target.labelIds.includes(l.id),
-        );
-        return (
-            <>
-                <DialogHeader>
-                    <DialogTitle>
-                        {scheduleOpen ? "Programar" : "Enviar"} para {recipientCount}{" "}
-                        {recipientCount === 1 ? "lead" : "leads"}?
-                    </DialogTitle>
-                    <DialogDescription>
-                        Confira antes de enviar: não dá para desfazer.
-                    </DialogDescription>
-                </DialogHeader>
+    const temTexto = subject.trim() !== "" || !isEditorEmpty(body) || attachments.length > 0;
+    const conferindo = view === "confirm" && target.mode === "tags";
+    const nomesDasTags = target.mode === "tags"
+        ? target.availableLabels.filter((l) => target.labelIds.includes(l.id)).map((l) => l.name).join(", ")
+        : "";
 
-                <dl className="space-y-3 overflow-y-auto">
-                    <ConfirmRow label="Tags usadas como filtro">
-                        {selectedLabels.map((l) => l.name).join(", ") || "—"}
-                    </ConfirmRow>
-                    {target.canal !== "todos" && (
-                        <ConfirmRow label="Canal">
-                            {"Alegrando"}
-                        </ConfirmRow>
-                    )}
-                    <ConfirmRow label="E-mails que serão usados">
-                        {fields.map((f) => EMAIL_FIELD_LABELS[f]).join(", ") || "—"}
-                    </ConfirmRow>
-                    <ConfirmRow label="Fora do disparo">
-                        {semEmail === 0 && desmarcados === 0
-                            ? "ninguém — todos os leads das tags entram"
-                            : [
-                                  semEmail > 0 ? `${semEmail} sem e-mail cadastrado` : null,
-                                  desmarcados > 0
-                                      ? `${desmarcados} desmarcado${desmarcados === 1 ? "" : "s"}`
-                                      : null,
-                              ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                    </ConfirmRow>
-                    <ConfirmRow label="Assunto">
-                        <span className="text-foreground font-medium">{subject}</span>
-                    </ConfirmRow>
-                    {attachments.length > 0 && (
-                        <ConfirmRow label="Anexos">
-                            {attachments.map((a) => a.filename).join(", ")} (
-                            {humanSize(attachments.reduce((soma, a) => soma + a.size, 0))})
-                        </ConfirmRow>
-                    )}
-                    {scheduledFor && (
-                        <ConfirmRow label="Sai em">
-                            <span className="text-foreground font-medium">
-                                {new Date(scheduledFor).toLocaleString("pt-BR")}
-                            </span>
-                        </ConfirmRow>
-                    )}
-                </dl>
-
-                {error && <ErrorBox message={error} />}
-
-                <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
-                    <button
-                        type="button"
-                        onClick={() => setView("compose")}
-                        disabled={sending}
-                        className="flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-40"
-                    >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        Voltar
-                    </button>
-                    {/* Arrastar, e não clicar: disparo para dezenas de escolas não
-                        tem volta, e um clique a mais já aconteceu. Pelo teclado,
-                        as setas ou End levam até o fim. */}
-                    <div className="min-w-0 flex-1">
-                        <ArrasteParaConfirmar
-                            trabalhando={scheduleOpen ? "Programando" : "Enviando"}
-                            pronto={scheduleOpen ? "Programado" : "Enviado"}
-                            falhou="Não foi. Arraste de novo"
-                            aoConfirmar={async () => {
-                                setEnviandoMassa(true);
-                                const foi = await enviar();
-                                setEnviandoMassa(false);
-                                if (!foi) throw new Error("envio recusado");
-                            }}
-                        >
-                            {`Arraste para ${scheduleOpen ? "programar" : "enviar"} a ${recipientCount}`}
-                        </ArrasteParaConfirmar>
-                    </div>
-                </div>
-            </>
-        );
-    }
-
-    // ---------------------------------------------------------------- COMPOSE
     return (
-        <>
-            <DialogHeader>
-                <DialogTitle>{scheduleOpen ? "Programar e-mail" : "Enviar e-mail"}</DialogTitle>
-                <DialogDescription>
-                    {target.mode === "lead"
-                        ? target.nome || target.telefone
-                        : (() => {
-                              const names = target.availableLabels
-                                  .filter((l) => target.labelIds.includes(l.id))
-                                  .map((l) => l.name)
-                                  .join(", ");
-                              const canalSuffix =
-                                  target.canal !== "todos"
-                                      ? ` · canal Alegrando`
-                                      : "";
-                              return `${names || "Leads filtrados"}${canalSuffix}`;
-                          })()}
-                </DialogDescription>
-            </DialogHeader>
-
-            <div className="flex flex-col gap-3 min-h-0 overflow-y-auto pr-1">
-                {/* ---- destinatários ---- */}
+        <Janela
+            titulo={conferindo ? `${scheduleOpen ? "Programar" : "Enviar"} para ${recipientCount} ${recipientCount === 1 ? "lead" : "leads"}?` : "Escrever e-mail"}
+            texto={conferindo ? "Confira antes de enviar: não dá para desfazer." : target.mode === "lead" ? target.nome || target.telefone : `Para os leads com a tag ${nomesDasTags || "escolhida"}`}
+            largura="sm:max-w-[720px]"
+            travada={sending}
+            guardas={GUARDAS}
+            // Um clique fora jogava o e-mail inteiro no lixo, sem perguntar.
+            onFechar={() => (temTexto ? setDescartando(true) : onOpenChange(false))}
+            rodape={
+                <div className="flex w-full min-w-0 flex-col gap-2.5">
+                    {/* Aqui, e não na área que rola: lá, uma falha de envio ficava fora da vista. */}
+                    {error && <ErrorBox message={error} onDismiss={() => setError("")} />}
+                    {descartando ? (
+                        <div role="alertdialog" aria-label="Descartar o e-mail" className="flex flex-wrap items-center gap-2">
+                            <p className="min-w-[180px] flex-1 text-[13.5px] font-semibold text-[#171614] dark:text-white">Descartar o que você escreveu?</p>
+                            <button type="button" autoFocus onClick={() => setDescartando(false)} className={BOTAO_NEUTRO}>Continuar escrevendo</button>
+                            <button type="button" onClick={() => onOpenChange(false)} className={cn(BOTAO_NEUTRO, "bg-[#FBE3E0] text-[#A3231A] hover:bg-[#F6CFCA] dark:bg-[#4a2323] dark:text-[#FFB4AB] dark:hover:bg-[#5c2b2b]")}>Descartar</button>
+                        </div>
+                    ) : conferindo ? (
+                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+                            <button type="button" onClick={() => setView("compose")} disabled={sending} className={cn(BOTAO_NEUTRO, "h-12 shrink-0")}>
+                                <ArrowLeft className="h-4 w-4" />Voltar
+                            </button>
+                            {/* Arrastar, e não clicar: disparo para dezenas de escolas não
+                                tem volta, e um clique a mais já aconteceu. Pelo teclado,
+                                as setas ou End levam até o fim. */}
+                            <div className="min-w-0 flex-1">
+                                <ArrasteParaConfirmar
+                                    trabalhando={scheduleOpen ? "Programando" : "Enviando"}
+                                    pronto={scheduleOpen ? "Programado" : "Enviado"}
+                                    falhou="Não foi. Arraste de novo"
+                                    aoConfirmar={async () => {
+                                        setEnviandoMassa(true);
+                                        const foi = await enviar();
+                                        setEnviandoMassa(false);
+                                        if (!foi) throw new Error("envio recusado");
+                                    }}
+                                >
+                                    {`Arraste para ${scheduleOpen ? "programar" : "enviar"} a ${recipientCount}`}
+                                </ArrasteParaConfirmar>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {!scheduleOpen && (
+                                <button type="button" onClick={() => setScheduleOpen(true)} disabled={sending} className={cn(BOTAO_NEUTRO, "max-sm:px-4")}>
+                                    <CalendarClock className="h-4 w-4" />Programar
+                                </button>
+                            )}
+                            <button type="button" onClick={handlePrimary} disabled={!canSend || sending} className={cn(BOTAO_PRINCIPAL, "ml-auto max-sm:px-4")}>
+                                {sending ? "Enviando" : sendLabel}
+                                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : scheduleOpen ? <CalendarClock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                            </button>
+                        </div>
+                    )}
+                </div>
+            }
+        >
+            {/* Escondida, e não desmontada: o corpo é contentEditable. Ao voltar da
+                conferência ele aparecia vazio, com o texto antigo ainda valendo no envio. */}
+            <div className={cn("flex flex-col gap-4", conferindo && "hidden")}>
                 {target.mode === "lead" ? (
                     leadAvailable.length === 0 ? (
-                        <p className="text-sm text-muted-foreground italic">
-                            Este lead não tem e-mail cadastrado.
-                        </p>
+                        <p className={FRACO}>Este lead não tem e-mail cadastrado.</p>
                     ) : (
-                        <div className="space-y-1.5">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                Para
-                            </span>
-                            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                        <fieldset className="min-w-0">
+                            <legend className="mb-1.5 text-[12.5px] font-semibold text-[#171614] dark:text-white">Para</legend>
+                            <div className="flex flex-wrap gap-1.5">
                                 {leadAvailable.map(({ key, address }) => (
-                                    <label
-                                        key={key}
-                                        className="flex items-center gap-2 cursor-pointer"
-                                    >
-                                        <Checkbox
-                                            checked={fields.includes(key)}
-                                            onChange={() => toggleField(key)}
-                                        />
-                                        <span className="text-xs">
-                                            <span className="font-semibold text-foreground">
-                                                {EMAIL_FIELD_LABELS[key]}
-                                            </span>
-                                            <span className="text-muted-foreground"> — {address}</span>
+                                    <label key={key} className="flex min-h-11 min-w-0 max-w-full cursor-pointer items-center gap-2.5 rounded-[14px] bg-white px-3 dark:bg-[#1e2536]">
+                                        <Checkbox checked={fields.includes(key)} onChange={() => toggleField(key)} />
+                                        <span className="flex min-w-0 flex-wrap gap-x-2 text-[13.5px] leading-[18px]">
+                                            <b className="font-semibold text-[#171614] dark:text-white">{EMAIL_FIELD_LABELS[key]}</b>
+                                            <span className="min-w-0 truncate text-[#676057] dark:text-[#94a3b8]">{address}</span>
                                         </span>
                                     </label>
                                 ))}
                             </div>
-                        </div>
+                        </fieldset>
                     )
                 ) : (
                     <TagRecipients
@@ -511,146 +428,52 @@ function ComposeForm({ target, onOpenChange, onToast, onSent }: EmailComposeModa
                     />
                 )}
 
-                {/* ---- assunto ---- */}
-                <input
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Assunto"
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500/40"
-                />
-
-                {/* ---- corpo ---- */}
-                <EmailBodyEditor
-                    anexos={anexos}
-                    onChange={setBody}
-                    onError={setError}
-                    placeholder="Escreva a mensagem..."
-                />
-
-                {/* ---- agendamento ---- */}
                 {scheduleOpen && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-500/40 bg-brand-500/5 p-2.5">
-                        <CalendarClock className="w-4 h-4 text-brand-500 dark:text-brand-400" />
-                        <span className="text-xs font-medium">Sai em</span>
-                        <DatePicker
-                            value={scheduleDate}
-                            onChange={setScheduleDate}
-                            placeholder="Escolher data"
-                            minDate={new Date()}
-                            className="w-[160px]"
-                        />
-                        <TimePicker value={scheduleTime} onChange={setScheduleTime} className="w-[110px]" />
-                        <button
-                            type="button"
-                            onClick={() => { setScheduleOpen(false); setScheduleDate(""); }}
-                            className="ml-auto text-xs font-semibold text-muted-foreground hover:text-foreground"
-                        >
-                            Cancelar agendamento
-                        </button>
+                    <div className="rounded-[18px] bg-[#FFE7DB] p-3.5 dark:bg-[#5a3322]">
+                        <div className="mb-1.5 flex items-center justify-between gap-2 text-[13px] text-[#171614] dark:text-white">
+                            <span className="font-semibold">Quando sai</span>
+                            <button type="button" onClick={() => { setScheduleOpen(false); setScheduleDate(""); }} className={cn("-mr-1.5 min-h-9 rounded-[10px] px-1.5 font-bold underline underline-offset-2 [@media(hover:none)]:min-h-10", FOCO)}>Não programar</button>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <input type="date" aria-label="Dia do envio" min={HOJE()} value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} className={cn(CAMPO, "h-11 min-w-[140px] flex-1 appearance-none dark:[color-scheme:dark]")} />
+                            <input type="time" aria-label="Horário do envio" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} className={cn(CAMPO, "h-11 min-w-[140px] flex-1 appearance-none dark:[color-scheme:dark]")} />
+                        </div>
+                        {jaPassou && <p role="alert" className="mt-1.5 text-[12.5px] font-semibold text-[#B3261E] dark:text-[#FFB4AB]">Esse horário já passou.</p>}
                     </div>
                 )}
 
-            </div>
-
-            {/* Erro FORA da área rolável: dentro dela, uma falha de upload
-                ficava abaixo da dobra e o arquivo simplesmente "sumia" sem
-                explicação nenhuma. */}
-            {error && <ErrorBox message={error} onDismiss={() => setError("")} />}
-
-            {/* ---- rodapé ---- */}
-            <div className="flex items-center gap-2 pt-3 border-t border-border">
-                <button
-                    type="button"
-                    onClick={() => onOpenChange(false)}
-                    className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted transition-colors"
-                >
-                    Cancelar
-                </button>
-                <div className="ml-auto flex items-stretch">
-                    <button
-                        type="button"
-                        onClick={handlePrimary}
-                        disabled={!canSend || sending}
-                        className="flex items-center gap-2 rounded-l-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 transition-colors disabled:opacity-40"
-                    >
-                        {sending ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : scheduleOpen ? (
-                            <CalendarClock className="w-4 h-4" />
-                        ) : (
-                            <Send className="w-4 h-4" />
-                        )}
-                        {sending ? "Enviando..." : sendLabel}
-                    </button>
-                    <ScheduleMenu
-                        scheduling={scheduleOpen}
-                        onPickNow={() => { setScheduleOpen(false); setScheduleDate(""); }}
-                        onPickSchedule={() => setScheduleOpen(true)}
-                    />
+                <div>
+                    <Rotulo htmlFor="email-assunto">Assunto</Rotulo>
+                    <input id="email-assunto" value={subject} onChange={(e) => setSubject(e.target.value)} className={cn(CAMPO, "h-11")} />
+                </div>
+                <div>
+                    <span className="mb-1.5 block text-[12.5px] font-semibold text-[#171614] dark:text-white">Mensagem</span>
+                    <EmailBodyEditor anexos={anexos} onChange={setBody} onError={setError} placeholder="Escreva a mensagem" containerClassName="rounded-[18px] border-transparent dark:border-transparent dark:bg-[#1e2536]" bodyClassName="min-h-[150px]" />
                 </div>
             </div>
 
-        </>
-    );
-}
-
-function ScheduleMenu({
-    scheduling,
-    onPickNow,
-    onPickSchedule,
-}: {
-    scheduling: boolean;
-    onPickNow: () => void;
-    onPickSchedule: () => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        if (!open) return;
-        function onDoc(e: MouseEvent) {
-            if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-        }
-        document.addEventListener("mousedown", onDoc);
-        return () => document.removeEventListener("mousedown", onDoc);
-    }, [open]);
-
-    return (
-        <div ref={ref} className="relative">
-            <button
-                type="button"
-                onClick={() => setOpen((v) => !v)}
-                title="Mais opções de envio"
-                aria-label="Mais opções de envio"
-                className="h-full rounded-r-lg border-l border-white/25 bg-brand-500 px-2 text-white hover:bg-brand-600 transition-colors"
-            >
-                <ChevronDown className="w-4 h-4" />
-            </button>
-            {open && (
-                <div className="absolute bottom-full right-0 z-50 mb-1 w-52 rounded-lg border border-border bg-popover py-1 shadow-lg">
-                    <button
-                        type="button"
-                        onClick={() => { onPickNow(); setOpen(false); }}
-                        className={cn(
-                            "w-full px-3 py-2 text-left text-sm hover:bg-muted transition-colors",
-                            !scheduling && "font-semibold",
-                        )}
-                    >
-                        Enviar agora
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => { onPickSchedule(); setOpen(false); }}
-                        className={cn(
-                            "w-full px-3 py-2 text-left text-sm hover:bg-muted transition-colors",
-                            scheduling && "font-semibold",
-                        )}
-                    >
-                        Programar envio
-                    </button>
-                </div>
+            {conferindo && (
+                <dl className="space-y-3 rounded-[20px] bg-white p-4 dark:bg-[#1e2536]">
+                    <ConfirmRow label="Assunto">{subject}</ConfirmRow>
+                    <ConfirmRow label="Tags">{nomesDasTags || "Nenhuma"}</ConfirmRow>
+                    <ConfirmRow label="E-mails usados">{fields.map((f) => EMAIL_FIELD_LABELS[f]).join(", ") || "Nenhum"}</ConfirmRow>
+                    <ConfirmRow label="Quem fica de fora">
+                        {semEmail === 0 && desmarcados === 0
+                            ? "Ninguém: todos os leads das tags entram"
+                            : [
+                                  semEmail > 0 ? `${semEmail} sem e-mail cadastrado` : null,
+                                  desmarcados > 0 ? `${desmarcados} desmarcado${desmarcados === 1 ? "" : "s"}` : null,
+                              ].filter(Boolean).join(", ")}
+                    </ConfirmRow>
+                    {attachments.length > 0 && (
+                        <ConfirmRow label="Anexos">
+                            {attachments.map((a) => a.filename).join(", ")} ({humanSize(attachments.reduce((soma, a) => soma + a.size, 0))})
+                        </ConfirmRow>
+                    )}
+                    {scheduledFor && <ConfirmRow label="Sai em">{new Date(scheduledFor).toLocaleString("pt-BR", { dateStyle: "long", timeStyle: "short" })}</ConfirmRow>}
+                </dl>
             )}
-        </div>
+        </Janela>
     );
 }
 
@@ -691,81 +514,50 @@ function TagRecipients({
     const visible = filtered.slice(0, visibleCount);
 
     if (state.loading) {
-        return (
-            <div className="flex items-center gap-2 justify-center py-8 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Carregando leads...
-            </div>
-        );
+        return <p role="status" className={cn(FRACO, "flex items-center justify-center gap-2 py-8")}><Loader2 className="h-4 w-4 animate-spin" />Carregando os leads</p>;
     }
     if (state.error) return <ErrorBox message={state.error} />;
-    if (leads.length === 0) {
-        return (
-            <p className="text-sm text-muted-foreground italic py-4 text-center">
-                Nenhum lead nessas tags.
-            </p>
-        );
-    }
+    if (leads.length === 0) return <p className={cn(FRACO, "py-4 text-center")}>Nenhum lead nessas tags.</p>;
 
+    const LINK = cn("min-h-9 rounded-[10px] px-1.5 text-[13px] font-bold text-[#171614] underline underline-offset-2 disabled:opacity-40 dark:text-white [@media(hover:none)]:min-h-10", FOCO);
     return (
         <div className="flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Usar
-                </span>
-                {EMAIL_FIELD_ORDER.map((key) => (
-                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
-                        <Checkbox
-                            checked={fields.includes(key)}
-                            onChange={() => toggleField(key)}
-                        />
-                        <span className="text-xs text-foreground">{EMAIL_FIELD_LABELS[key]}</span>
-                    </label>
-                ))}
-            </div>
+            <fieldset className="min-w-0">
+                <legend className="mb-1.5 text-[12.5px] font-semibold text-[#171614] dark:text-white">E-mail usado de cada lead</legend>
+                <div className="flex flex-wrap gap-1.5">
+                    {EMAIL_FIELD_ORDER.map((key) => (
+                        <label key={key} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-[14px] bg-white px-3 text-[13px] font-semibold text-[#171614] dark:bg-[#1e2536] dark:text-white">
+                            <Checkbox checked={fields.includes(key)} onChange={() => toggleField(key)} />
+                            {EMAIL_FIELD_LABELS[key]}
+                        </label>
+                    ))}
+                </div>
+            </fieldset>
 
-            <p className="text-xs text-muted-foreground">
-                <strong className="text-foreground">{leads.length}</strong>
-                {leads.length === 1 ? " lead" : " leads"} ·{" "}
-                <strong className="text-foreground">{reachableCount}</strong> com e-mail ·{" "}
-                <strong className="text-brand-500 dark:text-brand-400">{selectedCount}</strong>{" "}
-                {selectedCount === 1 ? "selecionado" : "selecionados"}
+            <p className={FRACO}>
+                <b className="text-[#171614] dark:text-white">{selectedCount} {selectedCount === 1 ? "lead vai receber" : "leads vão receber"}</b>, de {leads.length} nas tags e {reachableCount} com e-mail.
             </p>
 
             <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[180px]">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                <div className="relative min-w-[180px] flex-1">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#676057] dark:text-[#94a3b8]" />
                     <input
                         value={search}
                         onChange={(e) => { setSearch(e.target.value); setVisibleCount(() => PAGE_SIZE); }}
-                        placeholder="Buscar nesta lista..."
-                        className="w-full rounded-lg border border-border bg-background pl-8 pr-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-brand-500/40"
+                        aria-label="Buscar nesta lista"
+                        placeholder="Buscar nesta lista"
+                        className={cn(CAMPO, "h-10 pl-9")}
                     />
                 </div>
-                <button
-                    type="button"
-                    onClick={() => setAllFiltered(true)}
-                    disabled={filteredReachableIds.length === 0}
-                    className="text-xs font-semibold text-brand-500 dark:text-brand-400 hover:underline disabled:opacity-40"
-                >
+                <button type="button" onClick={() => setAllFiltered(true)} disabled={filteredReachableIds.length === 0} className={LINK}>
                     Marcar {term ? `os ${filteredReachableIds.length} da busca` : "todos"}
                 </button>
-                <span className="text-muted-foreground text-xs">·</span>
-                <button
-                    type="button"
-                    onClick={() => setAllFiltered(false)}
-                    disabled={filteredReachableIds.length === 0}
-                    className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline disabled:opacity-40"
-                >
-                    Desmarcar
-                </button>
+                <button type="button" onClick={() => setAllFiltered(false)} disabled={filteredReachableIds.length === 0} className={LINK}>Desmarcar</button>
             </div>
 
-            <div className="divide-y divide-border rounded-lg border border-border max-h-[220px] overflow-y-auto">
+            <div className="max-h-[220px] overflow-y-auto rounded-[18px] bg-white p-1.5 dark:bg-[#1e2536]">
                 {visible.length === 0 ? (
-                    <p className="text-xs text-muted-foreground italic p-3">
-                        Nenhum lead encontrado.
-                    </p>
+                    <p className={cn(FRACO, "p-2")}>Nenhum lead encontrado.</p>
                 ) : (
                     visible.map(({ lead, addresses }) => {
                         const unreachable = addresses.length === 0;
@@ -777,85 +569,46 @@ function TagRecipients({
                         return (
                             <label
                                 key={lead.leadId}
-                                className={cn(
-                                    "flex items-start gap-2.5 px-3 py-2 transition-colors",
-                                    unreachable
-                                        ? "bg-muted/40 cursor-not-allowed"
-                                        : "cursor-pointer hover:bg-muted/50",
-                                )}
+                                className={cn("flex min-h-11 items-start gap-2.5 rounded-[12px] px-2 py-2", unreachable ? "cursor-not-allowed" : "cursor-pointer hover:bg-[#F6F1E7] dark:hover:bg-[#2d3347]")}
                             >
-                                <Checkbox
-                                    className="mt-0.5"
-                                    checked={checked}
-                                    disabled={unreachable}
-                                    onChange={() => toggleLead(lead.leadId)}
-                                />
+                                <Checkbox checked={checked} disabled={unreachable} onChange={() => toggleLead(lead.leadId)} />
                                 <div className="min-w-0 flex-1">
-                                    <p
-                                        className={cn(
-                                            "text-xs font-medium truncate",
-                                            unreachable ? "text-muted-foreground" : "text-foreground",
-                                        )}
-                                    >
+                                    <p className={cn("truncate text-[13.5px] font-semibold", unreachable ? "text-[#676057] dark:text-[#94a3b8]" : "text-[#171614] dark:text-white")}>
                                         {lead.nome || lead.telefone || "Sem nome"}
                                     </p>
-                                    {unreachable ? (
-                                        <p className="text-[11px] text-muted-foreground italic">
-                                            sem e-mail cadastrado
-                                        </p>
-                                    ) : (
-                                        <EmailChips
-                                            entries={entries}
-                                            telefone={lead.telefone}
-                                            canal={lead.canal}
-                                        />
-                                    )}
+                                    {unreachable
+                                        ? <p className="text-[12.5px] text-[#676057] dark:text-[#94a3b8]">Sem e-mail cadastrado</p>
+                                        : <EmailChips entries={entries} telefone={lead.telefone} canal={lead.canal} />}
                                 </div>
                             </label>
                         );
                     })
                 )}
+                {visibleCount < filtered.length && (
+                    <button type="button" onClick={() => setVisibleCount((v) => v + PAGE_SIZE)} className={cn(LINK, "w-full text-center")}>
+                        Mostrar mais {Math.min(PAGE_SIZE, filtered.length - visibleCount)}
+                    </button>
+                )}
             </div>
-
-            {visibleCount < filtered.length && (
-                <button
-                    type="button"
-                    onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
-                    className="w-full rounded-lg border border-border py-1.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                >
-                    Mostrar mais ({filtered.length - visibleCount} restantes)
-                </button>
-            )}
         </div>
     );
 }
 
 function ErrorBox({ message, onDismiss }: { message: string; onDismiss?: () => void }) {
     return (
-        <div className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5">
-            <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
-            <p className="flex-1 text-xs text-red-700 dark:text-red-300">{message}</p>
-            {onDismiss && (
-                <button
-                    type="button"
-                    onClick={onDismiss}
-                    aria-label="Fechar aviso"
-                    className="shrink-0 text-red-500/70 hover:text-red-500 transition-colors"
-                >
-                    <X className="w-3.5 h-3.5" />
-                </button>
-            )}
+        <div role="alert" className="flex items-start gap-2 rounded-[14px] bg-[#FBE3E0] px-3 py-2.5 text-[#8C1D18] dark:bg-[#4a2323] dark:text-[#FFB4AB]">
+            <AlertCircle className="mt-px h-4 w-4 shrink-0" />
+            <p className="min-w-0 flex-1 break-words text-[13px] leading-[18px]">{message}</p>
+            {onDismiss && <button type="button" onClick={onDismiss} aria-label="Fechar aviso" className={cn("-m-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]", FOCO)}><X className="h-4 w-4" /></button>}
         </div>
     );
 }
 
 function ConfirmRow({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-        <div className="flex flex-col gap-0.5">
-            <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {label}
-            </dt>
-            <dd className="text-sm text-muted-foreground break-words">{children}</dd>
+        <div>
+            <dt className="text-[12.5px] text-[#676057] dark:text-[#94a3b8]">{label}</dt>
+            <dd className="break-words text-[14px] font-semibold text-[#171614] dark:text-white">{children}</dd>
         </div>
     );
 }

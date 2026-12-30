@@ -21,8 +21,8 @@ export const mundo = {
     conversa: async (telefone: string) => (await pedir<Linha[]>("tabela", { nome: "messages" })).filter((m) => m.telefone === telefone),
     inserir: (nome: string, linha: object, avisa = true) => pedir<Linha>("inserir", { nome, linha, avisa }),
     mudar: (nome: string, id: string, valores: object) => pedir<Linha>("mudar", { nome, id, valores }),
-    /** `recusar`: rotas da Z-API que devolvem erro. `quebrar`: tabelas ou funções que falham. `surdo`: sem tempo real. */
-    regras: (r: { recusar?: string[]; quebrar?: string[]; surdo?: boolean; lento?: number }) => pedir("regras", r),
+    /** `recusar`: rotas da Z-API que devolvem erro. `quebrar`: tabelas ou funções que falham. `surdo`: sem tempo real. `atrasar`: demora nas consultas com esse texto, como "PATCH Clientes". */
+    regras: (r: { recusar?: string[]; quebrar?: string[]; surdo?: boolean; lento?: number; atrasar?: { em: string; ms: number } | null }) => pedir("regras", r),
     saidas: () => pedir<Saida[]>("saidas"),
     whatsapp: async (rota?: string) => (await pedir<Saida[]>("saidas")).filter((s) => s.para === "whatsapp" && (!rota || s.rota === rota)),
     consultas: () => pedir<string[]>("consultas"),
@@ -60,6 +60,8 @@ export class Conversas {
     async conta(nome: string) { return Number(((await this.aba(nome).getAttribute("aria-label")) ?? "").split(", ")[1] ?? 0); }
     balao(texto: string) { return this.page.locator("[data-msg]", { hasText: texto }); }
     /** Por CSS, e não por papel: com uma janela aberta o resto da tela fica escondido do leitor. */
+    get ficha() { return this.page.getByRole("complementary", { name: "Ficha do lead" }).or(this.page.getByRole("dialog", { name: "Ficha do lead" })); }
+    async parte(nome: string) { await this.ficha.getByRole("tab", { name: new RegExp(`^${nome}`) }).click(); }
     aviso(texto: string | RegExp) { return this.page.locator("[role=status]").filter({ hasText: texto }); }
     distanciaDoFim() { return this.rolagem.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight); }
     async enviar(texto: string) { await this.caixa.fill(texto); await this.caixa.press("Enter"); }

@@ -115,7 +115,7 @@ export function ToolbarPopover({
             // não recebe clique nenhum — nem nos botões, nem nos inputs.
             // z-[70]: acima do Dialog (z-50) e do Picker (z-61).
             className={cn(
-                "fixed z-[70] pointer-events-auto rounded-lg border border-border bg-popover shadow-xl overflow-y-auto",
+                "fixed z-[70] pointer-events-auto rounded-[16px] border border-[#E6DDCD] dark:border-[#3d4a60] bg-white dark:bg-[#1e2536] shadow-xl overflow-y-auto",
                 className,
             )}
             style={{
