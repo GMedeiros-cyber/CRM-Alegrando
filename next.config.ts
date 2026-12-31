@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
 const nextConfig: NextConfig = {
+  // As regras do projeto ficam no CLAUDE.md; sem isto o `next dev` cria um AGENTS.md a cada vez que abre.
+  agentRules: false,
   experimental: {
     serverActions: {
       bodySizeLimit: "10mb",
