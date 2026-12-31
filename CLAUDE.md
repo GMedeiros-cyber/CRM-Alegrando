@@ -14,6 +14,7 @@ Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --v
 ## Como os testes funcionam
 
 - `testes/rodar.mjs`: apaga todos os segredos do ambiente, sobe o CRM e roda os cenários.
+- `testes/clerk-servidor-falso.ts`: o login. Como o Clerk de verdade, só funciona dentro do pedido.
 - `testes/google-falso.ts`: a agenda do Google, com os eventos na tabela `google_agenda` do banco-falso.
 - `testes/banco-falso.mjs`: faz papel de Supabase, WhatsApp (Z-API), n8n e R2. Tabela ou função nova do banco precisa ser imitada aqui.
 - `testes/dados.mjs`: os leads e mensagens de cada cenário.

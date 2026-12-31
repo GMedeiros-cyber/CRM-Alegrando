@@ -49,28 +49,35 @@ export async function POST(req: Request) {
 
     /** O que vai para o histórico é o que a tela recebeu, mesmo que a pessoa pare no meio. */
     const resposta = { texto: "", pedidoId: null as string | null, rascunhos: [] as unknown[], erro: null as string | null };
-    let salva = false;
     const anotar = (e: EventoDaIa) => {
         if (e.tipo === "texto") resposta.texto += e.texto;
         else if (e.tipo === "acao") resposta.pedidoId = pedidoId;
         else if (e.tipo === "rascunho") resposta.rascunhos.push({ leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto });
         else if (e.tipo === "erro") resposta.erro = e.texto;
     };
-    const salvar = async () => {
-        if (salva || !guardada) return;
-        salva = true;
-        await guardarResposta(guardada, resposta);
-    };
     const linha = (e: EventoDaIa) => texto.encode(`${JSON.stringify(e)}\n`);
-    return new Response(new ReadableStream({
-        start(c) { c.enqueue(linha({ tipo: "conversa", id: guardada })); },
-        async pull(c) {
-            const { done, value } = await eventos.next();
-            if (done) { await salvar(); return c.close(); }
-            anotar(value);
-            c.enqueue(linha(value));
-        },
-        // Fechou o painel ou a aba: para de gastar na OpenAI.
-        async cancel() { parou.abort(); await salvar(); },
+    /**
+     * Tudo roda no `start`, que nasce dentro do pedido. Com `pull`, quem continua a
+     * conversa é a entrega da resposta, já fora do pedido, e lá o Clerk não acha a sessão.
+     */
+    let aberta = true, terminou: Promise<void> = Promise.resolve();
+    const mandar = (c: ReadableStreamDefaultController<Uint8Array>, e: EventoDaIa) => { if (aberta) c.enqueue(linha(e)); };
+    async function responder(c: ReadableStreamDefaultController<Uint8Array>) {
+        mandar(c, { tipo: "conversa", id: guardada });
+        try {
+            for await (const e of eventos) { anotar(e); mandar(c, e); }
+        } catch (e) {
+            console.error("[ia] resposta:", e instanceof Error ? e.message : e);
+            const erro: EventoDaIa = { tipo: "erro", texto: "O assistente não respondeu agora. Tente de novo." };
+            anotar(erro);
+            mandar(c, erro);
+        }
+        if (guardada) await guardarResposta(guardada, resposta).catch((e) => console.error("[ia] guardar resposta:", e instanceof Error ? e.message : e));
+        if (aberta) c.close();
+    }
+    return new Response(new ReadableStream<Uint8Array>({
+        start(c) { terminou = responder(c); },
+        // Fechou o painel ou a aba: para de gastar na OpenAI e guarda o que já saiu.
+        async cancel() { aberta = false; parou.abort(); await terminou; },
     }), { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
 }

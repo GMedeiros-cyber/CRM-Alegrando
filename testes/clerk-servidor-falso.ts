@@ -1,7 +1,12 @@
 /** Login de mentira do teste automático (servidor). Ver clerk-falso.tsx. */
+import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
 
-const sessao = async () => ({ userId: "u1", sessionClaims: { email: "teste@exemplo.com" } });
+const sessao = async () => {
+    // O Clerk de verdade lê a sessão do pedido. Fora dele (num stream já entregue, por exemplo) dá erro: aqui também.
+    await headers();
+    return { userId: "u1", sessionClaims: { email: "teste@exemplo.com" } };
+};
 type Auth = typeof sessao & { protect: () => Promise<void> };
 
 export const auth: Auth = Object.assign(sessao, { protect: async () => {} });
