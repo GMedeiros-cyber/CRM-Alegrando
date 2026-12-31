@@ -28,13 +28,15 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 - **Em cada tela**: a pílula `PergunteAqui`, com perguntas daquela tela que se revezam (`sugestoes.ts`). O texto para com o mouse em cima e não gira para quem pede menos movimento. Nada é enviado à OpenAI até a pessoa perguntar.
 - **Tela nova**: chame `useTelaDoAssistente({ onMudou })` para ela reler os dados quando a IA mudar algo, e ponha as perguntas em `sugestoes.ts`.
 - A partir de 1280px o painel fica ao lado e a tela encolhe. Abaixo disso abre por cima.
+- **Voltar**: a seta no canto anda um passo de cada vez (texto aberto, O que eu sei, Histórico, conversa, ficha). A tela não fecha nada para ele abrir: só cobre, e ao sair a ficha está na mesma aba, com o texto pela metade. Tela nova que ele cobrir passa `volta` em `useTelaDoAssistente`. Lead citado que abre a ficha deixa nela uma seta de volta para o assistente.
 - Em Conversas ele já sabe qual lead está aberto. "Usar na conversa" escreve na caixa, depois do que já estava digitado, e não envia.
 
-## Ler (9)
+## Ler (10)
 
 | Função | O que traz | Opções |
 |---|---|---|
 | `ver_resumo` | Etapas com fase, limite de dias, total de leads, esperando resposta, esfriando, sem próximo passo, tarefa atrasada e soma dos passeios | |
+| `ver_numeros` | Os números do Dashboard: contatos novos por mês e a comparação com antes, tempo da primeira resposta, horário das escolas, Jade e equipe | 3, 6 ou 12 meses |
 | `ver_quadro` | Leads, do mais urgente para o menos | etapa, situação, nome ou telefone, quem atende, tag, incluir parados há mais de 90 dias, limite (até 200) |
 | `ver_lead` | Ficha inteira: contatos, escola, diretora, coordenadora, tags, tarefas, contratos com link do Word, passeios feitos, follow-up, Jade | |
 | `ver_conversa` | Mensagens de WhatsApp, sem os arquivos | quantas (até 100), mais antigas |
@@ -152,7 +154,7 @@ A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiai
 
 ## Próximas seções
 
-O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos, Configurações e Dashboard.
+O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos e Configurações.
 
 ## O modelo
 
@@ -164,6 +166,6 @@ O assistente já abre em todas, mas por enquanto só muda o que está na lista a
 
 ## Para publicar
 
-1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql` e `20261231170000_ia_conhecimento.sql` (no banco de teste já estão).
+1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql`, `20261231170000_ia_conhecimento.sql` e `20261231200000_dashboard_numeros.sql` (no banco de teste já estão).
 2. Guardar o material "Como a Alegrando atende" em **O que eu sei** (no banco de teste já está).
 3. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.

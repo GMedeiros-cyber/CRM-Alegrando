@@ -63,6 +63,10 @@ await conferir("quadro do Kanban", async () => {
     return q.length ? faltam(q[0], ["id", "telefone", "kanban_column_id", "etapa_desde", "atendente_id", "ultima", "esperando_desde", "labels", "contratos", "tarefas"]) : "não voltou nenhum lead";
 });
 await conferir("números do painel", async () => faltam(await chamar("get_dashboard_stats", {}), ["leads_total", "ia_ativa", "ia_manual"]));
+await conferir("números do Dashboard", async () => {
+    const n = await chamar("dashboard_numeros", { p_canal: "alegrando" });
+    return faltam(n, ["contatos", "antes", "resposta", "mapa"]) ?? faltam(n.resposta["3"], ["n", "ate1h", "sem", "mediana"]);
+});
 await conferir("pedidos do Assistente (ia_acoes)", async () => {
     const r = await fetch(`${url}/rest/v1/ia_acoes?select=id,situacao,cuidado,antes,depois,saida&limit=1`, { headers: { apikey: chave, ...(chave.startsWith("eyJ") ? { authorization: `Bearer ${chave}` } : {}) }, signal: AbortSignal.timeout(20_000) });
     return r.ok ? null : `${r.status} ${(await r.text()).slice(0, 200)}`;

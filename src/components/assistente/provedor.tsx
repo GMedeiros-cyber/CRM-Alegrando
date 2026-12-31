@@ -2,10 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMidia } from "@/hooks/useMidia";
-import { FOCO } from "@/components/ui/janela";
+import { Aviso, type AvisoDaTela } from "@/components/ui/aviso";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { telefoneDoLead } from "@/lib/actions/ia";
 import { CANAL_ATIVO } from "@/lib/canal";
@@ -20,19 +19,23 @@ import { useAssistente, type LeadDaPergunta, type Rascunho } from "./use-assiste
  * troca de seção. A tela aberta diz o que sabe fazer (`useTelaDoAssistente`):
  * reler os dados, abrir um lead citado, receber um rascunho.
  */
+export const VOLTAR_PARA_A_FICHA = "Voltar para a ficha";
 type Tela = {
     /** Lead que está na frente da pessoa. A pergunta sai sobre ele. */
     lead?: LeadDaPergunta | null;
     onMudou?: () => void;
-    /** Abriu o painel: a tela libera o espaço da direita. */
-    onAbrir?: () => void;
+    /**
+     * O que está embaixo do painel, como "Voltar para a ficha". A tela não fecha
+     * nada para o painel abrir: ele cobre, e ao sair tudo está como a pessoa deixou.
+     */
+    volta?: string | null;
     onLead?: (id: string) => void;
     onTelefone?: (telefone: string) => void;
     /** `true` se a tela ficou com o texto. */
     onRascunho?: (r: Rascunho) => boolean;
 };
 export type Abertura = { lead?: LeadDaPergunta | null; sugestao?: Sugestao };
-type Valor = { aberta: boolean; secao: Secao | undefined; abrir: (o?: Abertura) => void; /** `false`: o foco vai para outro lugar, como a ficha que abriu. */ fechar: (devolveFoco?: boolean) => void; sugeridos: ReadonlySet<string>; registrar: (t: Tela) => () => void; trocarLead: (l: LeadDaPergunta | null) => void };
+type Valor = { aberta: boolean; secao: Secao | undefined; abrir: (o?: Abertura) => void; /** `false`: o foco vai para outro lugar, como a ficha que abriu. */ fechar: (devolveFoco?: boolean) => void; sugeridos: ReadonlySet<string>; registrar: (t: Tela) => () => void; trocarLead: (l: LeadDaPergunta | null) => void; setVolta: (rotulo: string | null) => void };
 
 const Contexto = createContext<Valor | null>(null);
 export function useIa(): Valor {
@@ -41,12 +44,11 @@ export function useIa(): Valor {
     return v;
 }
 export function useTelaDoAssistente(tela: Tela) {
-    const { registrar, trocarLead } = useIa();
+    const { registrar, trocarLead, setVolta } = useIa();
     const atual = useRef(tela);
     useEffect(() => { atual.current = tela; });
     useEffect(() => registrar({
         onMudou: () => atual.current.onMudou?.(),
-        onAbrir: () => atual.current.onAbrir?.(),
         ...(atual.current.onLead && { onLead: (id: string) => atual.current.onLead?.(id) }),
         ...(atual.current.onTelefone && { onTelefone: (t: string) => atual.current.onTelefone?.(t) }),
         onRascunho: (r) => atual.current.onRascunho?.(r) ?? false,
@@ -55,10 +57,11 @@ export function useTelaDoAssistente(tela: Tela) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- o objeto nasce a cada desenho; o que importa é o lead
     useEffect(() => { trocarLead(tela.lead ?? null); }, [chave, trocarLead]);
     useEffect(() => () => trocarLead(null), [trocarLead]);
+    const volta = tela.volta ?? null;
+    useEffect(() => { setVolta(volta); return () => setVolta(null); }, [volta, setVolta]);
 }
 
 const mesmo = (a: LeadDaPergunta | null, b: LeadDaPergunta | null) => a?.id === b?.id && a?.telefone === b?.telefone;
-type Aviso = { tipo: "certo" | "erro"; texto: string; desfazer?: () => void };
 const VAZIO: ReadonlySet<string> = new Set();
 
 export function ProvedorDoAssistente({ children }: { children: React.ReactNode }) {
@@ -66,7 +69,8 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
     const larga = useMidia("(min-width: 1280px)"), celular = useMidia("(max-width: 767px)");
     const [aberta, setAberta] = useState(false);
     const [sugestao, setSugestao] = useState<Sugestao | null>(null);
-    const [aviso, setAviso] = useState<Aviso | null>(null);
+    const [volta, setVolta] = useState<string | null>(null);
+    const [aviso, setAviso] = useState<AvisoDaTela | null>(null);
     const tela = useRef<Tela>({}), leadDaTela = useRef<LeadDaPergunta | null>(null), veioDe = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
@@ -94,7 +98,6 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
         if (o.lead !== undefined) setLead(o.lead);
         else if (leadDaTela.current) setLead(leadDaTela.current);
         setSugestao(o.sugestao ?? null);
-        tela.current.onAbrir?.();
         setAberta(true);
     }, [setLead]);
     const fechar = useCallback((devolveFoco = true) => {
@@ -107,10 +110,14 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
     }, []);
 
     useEffect(() => {
-        const tecla = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); abrir(); } };
+        const tecla = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+            e.preventDefault();
+            // Ao lado da tela ele nasceria atrás da janela aberta, sem dar para clicar.
+            if (!larga || !document.querySelector('[data-slot="dialog-content"]')) abrir();
+        } };
         document.addEventListener("keydown", tecla);
         return () => document.removeEventListener("keydown", tecla);
-    }, [abrir]);
+    }, [abrir, larga]);
     // O layout abre espaço pela variável `--ia-lado` (globals.css).
     useEffect(() => {
         document.documentElement.toggleAttribute("data-ia-aberta", aberta && larga);
@@ -139,26 +146,20 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
     // A resposta chega aos pedaços: sem guardar o conjunto, cada pedaço redesenharia o quadro inteiro.
     const chave = [...uso.sugeridos].sort().join();
     const sugeridos = useMemo(() => (chave ? new Set(chave.split(",")) : VAZIO), [chave]);
-    const valor = useMemo<Valor>(() => ({ aberta, secao, abrir, fechar, sugeridos, registrar, trocarLead }), [aberta, secao, abrir, fechar, sugeridos, registrar, trocarLead]);
-    const painel = <PainelDoAssistente uso={uso} secao={secao} sugestao={sugestao} focar={!celular} onFechar={() => fechar()} onLead={(id) => void abrirLead(id)} onRascunho={levarRascunho} />;
+    const valor = useMemo<Valor>(() => ({ aberta, secao, abrir, fechar, sugeridos, registrar, trocarLead, setVolta }), [aberta, secao, abrir, fechar, sugeridos, registrar, trocarLead]);
+    const painel = <PainelDoAssistente uso={uso} secao={secao} sugestao={sugestao} focar={!celular} volta={volta} onFechar={() => fechar()} onLead={(id) => void abrirLead(id)} onRascunho={levarRascunho} />;
 
     return (
         <Contexto.Provider value={valor}>
             {children}
-            <div role="status" className="pointer-events-none fixed inset-x-4 top-4 z-[71] flex justify-center">
-                {aviso && (
-                    <div className="pointer-events-auto flex max-w-lg items-center gap-2.5 rounded-[24px] bg-[#171614] py-2 pl-4 pr-2 text-[13.5px] font-semibold text-white shadow-xl shadow-black/20 animate-in fade-in slide-in-from-top-3 motion-reduce:animate-none dark:bg-white dark:text-[#171614]">
-                        {aviso.tipo === "certo" ? <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-[#7BD1A0] dark:text-[#2F7D55]" /> : <AlertCircle className="h-[18px] w-[18px] shrink-0 text-[#FF9A6E] dark:text-[#B3261E]" />}
-                        <span className="min-w-0 py-1.5 pr-2">{aviso.texto}</span>
-                        {aviso.desfazer && <button type="button" onClick={aviso.desfazer} className={cn("h-9 shrink-0 rounded-full bg-white px-4 text-[13px] font-bold text-[#171614] hover:bg-[#EFE8DB] dark:bg-[#171614] dark:text-white dark:hover:bg-[#2E2B27] [@media(hover:none)]:h-10", FOCO)}>Desfazer</button>}
-                    </div>
-                )}
-            </div>
+            {/* Abaixo de 1280px o painel cobre a tela e já mostra "Feito" e Desfazer: o aviso só taparia os botões dele. */}
+            <Aviso aviso={larga || !aberta || aviso?.tipo === "erro" ? aviso : null} className="z-[71]" />
             {larga && aberta && (
                 <aside aria-label="Assistente" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) fechar(); }} className="fixed inset-y-3.5 right-3.5 z-40 w-[396px] overflow-hidden rounded-[28px] animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none dark:ring-1 dark:ring-[#3d4a60]">{painel}</aside>
             )}
             <Sheet open={aberta && !larga} onOpenChange={(v) => { if (!v) fechar(); }}>
-                <SheetContent side={celular ? "bottom" : "right"} showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(e) => e.preventDefault()} className={cn("gap-0 overflow-hidden border-0 bg-[#171614] p-0 dark:bg-[#0c1220]", celular ? "h-[calc(100dvh-48px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]")}>
+                {/* A ficha embaixo já escureceu a tela: dois véus deixariam tudo preto. */}
+                <SheetContent side={celular ? "bottom" : "right"} overlayClassName={volta === VOLTAR_PARA_A_FICHA ? "bg-transparent" : undefined} showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(e) => e.preventDefault()} className={cn("gap-0 overflow-hidden border-0 bg-[#171614] p-0 dark:bg-[#0c1220]", celular ? "h-[calc(100dvh-48px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]")}>
                     <SheetTitle className="sr-only">Assistente</SheetTitle>
                     {painel}
                 </SheetContent>

@@ -8,7 +8,7 @@ import { contratoEmDestaque, type TaskItem } from "@/lib/ficha";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { perfilDoLead } from "@/lib/lead-profiles";
 import type { LeadLabel } from "@/lib/types/labels";
-import { comFases, DIAS_LIMITE_PADRAO, ehFase, ehMotivo, estaParado, type EtapaDoQuadro, type FaseId, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
+import { comFases, DIAS_LIMITE_PADRAO, ehFase, ehMotivo, esperaResposta, estaParado, type EtapaDoQuadro, type FaseId, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
 
 // =============================================
 // TYPES
@@ -31,6 +31,8 @@ export type Quadro = {
     parados: number;
     /** Transportadores e parceiros: não são venda, ficam só em Conversas. */
     outros: number;
+    /** Destes, quantos esperam resposta. */
+    outrosEsperando: number;
     /** `false` enquanto a migration 20261231090000 não rodou: o quadro abre sem os recursos novos. */
     completo: boolean;
 };
@@ -96,7 +98,7 @@ async function lerLeads(canal: string, fora: boolean): Promise<LinhaDoQuadro[] |
 }
 
 function paraLead(l: LinhaDoQuadro, etapas: EtapaDoQuadro[], hoje: string): LeadDoQuadro {
-    const contratos = (l.contratos ?? []).map((c, i) => ({ id: String(i), dataPasseio: c.data_passeio, destino: c.destino, qtdAlunos: c.qtd_alunos, valorTotal: c.valor_total === null ? null : Number(c.valor_total) }));
+    const contratos = (l.contratos ?? []).map((c, i) => ({ id: String(i), dataPasseio: c.data_passeio, destino: c.destino, qtdAlunos: c.qtd_alunos, valorTotal: c.valor_total == null ? null : Number(c.valor_total) }));
     const passeio = contratoEmDestaque(contratos, hoje);
     return {
         id: l.id,
@@ -126,7 +128,7 @@ export async function getQuadro({ canal, comParados = false }: { canal?: string;
     if (!colunas || !linhas) return { ok: false, error: "Não deu para carregar o quadro." };
 
     const agora = Date.now(), hoje = diaEmSaoPaulo(new Date(agora));
-    const vendas = linhas.map((l) => paraLead(l, colunas.etapas, hoje)).filter((l) => perfilDoLead(l.labels) === "escola");
+    const todos = linhas.map((l) => paraLead(l, colunas.etapas, hoje)), vendas = todos.filter((l) => perfilDoLead(l.labels) === "escola");
     const primeira = colunas.etapas[0]?.id;
     // Sem a data da conversa (migration pendente) não dá para dizer quem parou.
     const parado = (l: LeadDoQuadro) => colunas.completo && l.etapaId === primeira && estaParado(l, agora);
@@ -137,6 +139,7 @@ export async function getQuadro({ canal, comParados = false }: { canal?: string;
         leads: comParados ? vendas : vendas.filter((l) => !parado(l)),
         parados,
         outros: linhas.length - vendas.length,
+        outrosEsperando: todos.filter((l) => perfilDoLead(l.labels) !== "escola" && esperaResposta(l, agora)).length,
         completo: colunas.completo,
     };
 }

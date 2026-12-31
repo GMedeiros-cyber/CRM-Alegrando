@@ -19,6 +19,7 @@ class Assistente {
     get chamar() { return this.page.getByRole("button", { name: /^Perguntar ao assistente: / }); }
     get menu() { return this.page.getByRole("button", { name: "Assistente", exact: true }); }
     cartao(n: number) { return this.page.getByRole("article", { name: `Colégio Exemplo ${n}`, exact: true }); }
+    async ficha(n: number) { await this.cartao(n).getByRole("button", { name: `Abrir Colégio Exemplo ${n}` }).click({ position: { x: 90, y: 16 } }); }
     async abrir() { await this.quadro(); await (telaLarga(this.page) ? this.chamar : this.menu).click(); await expect(this.caixa).toBeVisible(); }
     async perguntar(t: string) { await this.caixa.fill(t); await this.caixa.press("Enter"); }
     botao(nome: string | RegExp) { return this.painel.getByRole("button", { name: nome }); }
@@ -122,6 +123,82 @@ test("lead citado abre a ficha, e a conversa continua lá", async ({ page }) => 
     await expect(a.conversa.getByText("O que fazer hoje?")).toBeVisible();
     await a.botao("Nova conversa").click();
     await expect(a.painel.getByText("Como posso ajudar no quadro?")).toBeVisible();
+});
+
+for (const w of [1440, 1024, 375] as const) test(`voltar em ${w}px: cada passo tem volta, e a ficha fica como estava`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: 860 });
+    const a = new Assistente(page), ficha = page.getByRole("complementary", { name: "Ficha do lead" }).or(page.getByRole("dialog", { name: "Ficha do lead" }));
+    const aba = ficha.getByRole("tab", { name: /^Tarefas/ }), voltar = a.painel.getByRole("button", { name: /^Voltar para/ });
+    await a.quadro();
+    await expect(a.painel).toHaveCount(0);
+    await a.ficha(9);
+    await aba.click();
+    const tarefa = ficha.getByRole("textbox", { name: "Nova tarefa" });
+    await tarefa.fill("Ligar para a Bia, pela metade");
+    await ficha.getByRole("button", { name: "Perguntar ao assistente sobre este lead" }).click();
+    await expect(a.painel.getByText("O que você quer saber sobre Colégio Exemplo 9?")).toBeVisible();
+    await expect(ficha).toBeHidden();
+    await mundo.roteiro({ funcoes: [["criar_contrato", { lead_id: LEAD(9), campos: { destino: "Museu Novo", dataPasseio: "2027-02-10" } }]] }, { texto: "Deixei para conferir." });
+    await a.perguntar("Criar contrato do museu");
+    await a.botao("Aplicar mudança").click();
+    await expect(a.conversa.getByText("Feito", { exact: true })).toBeVisible();
+    // O que eu sei → conversa. Histórico → conversa antiga → histórico → conversa → ficha.
+    await a.botao("O que eu sei").click();
+    await expect(voltar).toHaveAccessibleName("Voltar para a conversa");
+    await voltar.click();
+    await a.botao("Histórico").click();
+    await a.painel.getByRole("listitem").first().getByRole("button").first().click();
+    await expect(voltar).toHaveAccessibleName("Voltar para o histórico");
+    await voltar.click();
+    await expect(a.painel.getByRole("textbox", { name: "Procurar nas conversas" })).toBeVisible();
+    await voltar.click();
+    await expect(a.conversa.getByText("Criar contrato do museu")).toBeVisible();
+    await expect(voltar).toHaveAccessibleName("Voltar para a ficha");
+    await page.screenshot({ path: `testes/resultado/telas/voltar-ia-${w}.png` });
+    await voltar.click();
+    await expect(a.painel).toHaveCount(0);
+    await expect(aba).toHaveAttribute("aria-selected", "true");
+    await expect(tarefa).toHaveValue("Ligar para a Bia, pela metade");
+    // Contrato sem valor não pode virar "R$ NaN" no cartão.
+    await expect(page.getByText(/NaN/)).toHaveCount(0);
+    // E ela já mostra o que a IA fez.
+    await ficha.getByRole("tab", { name: /^Passeio/ }).click();
+    await expect(ficha.getByText("Museu Novo").first()).toBeVisible();
+    // Fechar no X também devolve a ficha.
+    await ficha.getByRole("button", { name: "Perguntar ao assistente sobre este lead" }).click();
+    await a.botao("Fechar o assistente").click();
+    await expect(ficha.getByText("Museu Novo").first()).toBeVisible();
+});
+
+test("lead citado: da ficha dá para voltar ao assistente, e dele à ficha", async ({ page }) => {
+    const a = new Assistente(page), ficha = page.getByRole("complementary", { name: "Ficha do lead" });
+    await a.abrir();
+    // Sem nada embaixo, não há para onde voltar.
+    await expect(a.painel.getByRole("button", { name: /^Voltar/ })).toHaveCount(0);
+    await mundo.roteiro({ texto: `Veja o [Colégio Exemplo 3](lead:${LEAD(3)}).` });
+    await a.perguntar("Quem espera?");
+    await a.botao("Colégio Exemplo 3").click();
+    await page.screenshot({ path: "testes/resultado/telas/voltar-ficha-1440.png" });
+    await ficha.getByRole("button", { name: "Voltar para o assistente" }).click();
+    await expect(a.conversa.getByText("Quem espera?")).toBeVisible();
+    await a.botao("Voltar para a ficha").click();
+    await expect(ficha).toContainText("Colégio Exemplo 3");
+    // Aberta pelo cartão, a ficha não veio de lugar nenhum.
+    await a.ficha(0);
+    await expect(ficha).toContainText("Colégio Exemplo 0");
+    await expect(ficha.getByRole("button", { name: "Voltar para o assistente" })).toHaveCount(0);
+});
+
+test("Ctrl K com uma janela aberta não abre o assistente atrás dela", async ({ page }) => {
+    const a = new Assistente(page);
+    await a.quadro();
+    await page.getByRole("button", { name: "Nova etapa" }).click();
+    await page.keyboard.press("Control+k");
+    await page.waitForTimeout(300);
+    await expect(a.painel).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    await expect(a.painel).toBeVisible();
 });
 
 test("saldo, chave, corte e banco: cada falha diz o que houve", async ({ page, erros }) => {
@@ -229,6 +306,15 @@ test("em Conversas: fala do lead aberto, a ficha dá lugar e o texto entra na ca
     await page.getByRole("button", { name: "Abrir a ficha" }).click();
     await expect(a.painel).toHaveCount(0);
     await expect(ficha).not.toHaveAttribute("inert", "");
+    await a.chamar.click();
+    await a.botao("Voltar para a ficha").click();
+    await expect(a.painel).toHaveCount(0);
+    await expect(ficha).not.toHaveAttribute("inert", "");
+    // No celular ele cobre a conversa.
+    await page.setViewportSize({ width: 375, height: 800 });
+    await a.chamar.click();
+    await a.botao("Voltar para a conversa").click();
+    await expect(caixa).toHaveValue("Oi, Bia!\n\nMando o roteiro hoje.");
 });
 
 test("histórico: reabre, continua a mesma conversa, procura e exclui uma ou todas", async ({ page }) => {
@@ -254,7 +340,7 @@ test("histórico: reabre, continua a mesma conversa, procura e exclui uma ou tod
     await expect(a.conversa.getByText("Mande uma mensagem hoje.")).toBeVisible();
     expect(await mundo.tabela("ia_conversas")).toHaveLength(2);
     // Excluir pede confirmação, e Cancelar não apaga.
-    await a.botao("Histórico").click();
+    await a.botao(/^Histórico$/).click();
     await a.botao("Excluir a conversa Ideia para as férias").click();
     await a.botao("Cancelar").click();
     await expect(lista.getByRole("listitem")).toHaveCount(2);
@@ -273,7 +359,7 @@ test("histórico: reabre, continua a mesma conversa, procura e exclui uma ou tod
     await expect(a.painel.getByText("Suas conversas com o assistente ficam aqui.")).toBeVisible();
     expect(await mundo.tabela("ia_mensagens")).toEqual([]);
     // A que estava aberta também saiu da tela.
-    await a.botao("Histórico").click();
+    await a.botao("Voltar para a conversa").click();
     await expect(a.painel.getByText("Como posso ajudar no quadro?")).toBeVisible();
 });
 
@@ -307,6 +393,18 @@ test("material: lê o arquivo, a pessoa confere, guarda e apaga; erro não perde
     const enviar = (name: string, mimeType: string, buffer: Buffer) => a.painel.locator("input[type=file]").setInputFiles({ name, mimeType, buffer });
     await enviar("grande.pdf", "application/pdf", Buffer.alloc(3.2 * 1024 * 1024));
     await expect(a.painel.getByRole("alert")).toContainText("3 MB");
+    // Texto pela metade: voltar pergunta antes de jogar fora, e trocar de vista guarda.
+    await a.botao("Ensinar").click();
+    await a.painel.getByRole("textbox", { name: "Regra" }).fill("O pagamento vence");
+    await a.botao("Histórico").click();
+    await a.botao("O que eu sei").click();
+    await expect(a.painel.getByRole("textbox", { name: "Regra" })).toHaveValue("O pagamento vence");
+    await a.botao("Voltar para o que eu sei").click();
+    await a.painel.getByRole("group", { name: "Sair sem guardar este texto?" }).getByRole("button", { name: "Cancelar" }).click();
+    await expect(a.painel.getByRole("textbox", { name: "Regra" })).toHaveValue("O pagamento vence");
+    await a.botao("Voltar para o que eu sei").click();
+    await a.botao("Sair").click();
+    await expect(a.botao("Enviar arquivo")).toBeVisible();
     await enviar("politica_de_cancelamento.txt", "text/plain", Buffer.from("## Cancelamento\nAté 30 dias antes, devolvemos 80% do valor."));
     await expect(a.painel.getByRole("textbox", { name: "Nome do material" })).toHaveValue("politica de cancelamento");
     await expect(a.painel.getByRole("textbox", { name: "Texto do material" })).toHaveValue(/devolvemos 80%/);

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowUp, BookOpen, Check, Copy, History, Plus, Sparkles, Square, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertCircle, ArrowLeft, ArrowUp, BookOpen, Check, Copy, History, Plus, Sparkles, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FOCO } from "@/components/ui/janela";
 import type { Secao } from "@/lib/ia/eventos";
@@ -12,17 +12,19 @@ import { DO_LEAD, juntar, SUGESTOES, TITULO, type Sugestao } from "./sugestoes";
 import { TextoDaIa } from "./texto";
 import type { Rascunho, UsoDoAssistente } from "./use-assistente";
 
-const QUADRADO = cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-white/10 text-white transition-colors hover:bg-white/20 aria-pressed:bg-white aria-pressed:text-[#171614]", FOCO);
+const QUADRADO = cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-white/10 text-white transition-colors hover:bg-white/20", FOCO);
 type Vista = "conversa" | "historico" | "saber";
 const NOME: Record<Vista, string> = { conversa: "Assistente", historico: "Histórico", saber: "O que eu sei" };
 
-export function PainelDoAssistente({ uso, secao, sugestao, focar, onFechar, onLead, onRascunho }: {
+export function PainelDoAssistente({ uso, secao, sugestao, focar, volta, onFechar, onLead, onRascunho }: {
     uso: UsoDoAssistente;
     secao: Secao | undefined;
     /** A pergunta que estava no botão quando a pessoa clicou: vem em primeiro. */
     sugestao: Sugestao | null;
     /** No celular o teclado cobriria as sugestões. */
     focar: boolean;
+    /** O que ele está cobrindo, como "Voltar para a ficha". */
+    volta: string | null;
     onFechar: () => void;
     onLead: (id: string) => void;
     /** Leva o texto para a caixa de mensagem. `false` = não deu. */
@@ -30,6 +32,11 @@ export function PainelDoAssistente({ uso, secao, sugestao, focar, onFechar, onLe
 }) {
     const { falas, lead, setLead, ocupado, decidindo, conversaId, perguntar, parar, nova, reabrir, decidir, desfazer } = uso;
     const [vista, setVista] = useState<Vista>("conversa");
+    /** Conversa antiga aberta pelo histórico: voltar leva para a lista. */
+    const [doHistorico, setDoHistorico] = useState(false);
+    /** Texto aberto em "O que eu sei": voltar sai dele antes de sair da tela. */
+    const [sairDoTexto, setSairDoTexto] = useState<(() => void) | null>(null);
+    const onTexto = useCallback((sair: (() => void) | null) => setSairDoTexto(() => sair), []);
     const [texto, setTexto] = useState("");
     const conversa = useRef<HTMLDivElement>(null), caixa = useRef<HTMLTextAreaElement>(null), colado = useRef(true);
 
@@ -46,24 +53,32 @@ export function PainelDoAssistente({ uso, secao, sugestao, focar, onFechar, onLe
     }
     const daTela = lead ? DO_LEAD : SUGESTOES[secao ?? "dashboard"];
     const sugestoes = juntar(sugestao ? [sugestao] : [], daTela).slice(0, 4);
-    const botaoDaVista = (v: Vista, Icone: typeof History) => <button type="button" aria-pressed={vista === v} onClick={() => setVista(vista === v ? "conversa" : v)} aria-label={NOME[v]} title={NOME[v]} className={QUADRADO}><Icone className="h-[18px] w-[18px]" /></button>;
+    // Um passo de cada vez, sempre no mesmo canto.
+    const passo: { rotulo: string; ir: () => void } | null =
+        vista === "saber" && sairDoTexto ? { rotulo: "Voltar para o que eu sei", ir: sairDoTexto }
+        : vista !== "conversa" ? { rotulo: "Voltar para a conversa", ir: () => { setVista("conversa"); setDoHistorico(false); } }
+        : doHistorico ? { rotulo: "Voltar para o histórico", ir: () => setVista("historico") }
+        : volta ? { rotulo: volta, ir: onFechar } : null;
+    const botaoDaVista = (v: Vista, Icone: typeof History) => vista !== v && <button type="button" onClick={() => setVista(v)} aria-label={NOME[v]} title={NOME[v]} className={QUADRADO}><Icone className="h-[18px] w-[18px]" /></button>;
     return (
         <div className="flex h-full min-h-0 flex-col bg-[#171614] text-white dark:bg-[#0c1220]">
-            <div className="flex shrink-0 items-center gap-2 pb-2.5 pl-[18px] pr-3.5 pt-3.5">
-                <Sparkles aria-hidden className="h-5 w-5 shrink-0 text-[#FF6B2C] max-[359px]:hidden" />
-                <h2 className="min-w-0 flex-1 truncate font-titulo text-[17px] font-semibold tracking-[-0.01em] max-[359px]:text-[15px]">{NOME[vista]}</h2>
+            <div className={cn("flex shrink-0 items-center gap-2 pb-2.5 pr-3.5 pt-3.5", passo ? "pl-3.5" : "pl-[18px]")}>
+                {passo
+                    ? <button type="button" onClick={passo.ir} aria-label={passo.rotulo} title={passo.rotulo} className={QUADRADO}><ArrowLeft className="h-5 w-5" /></button>
+                    : <Sparkles aria-hidden className="h-5 w-5 shrink-0 text-[#FF6B2C] max-[359px]:hidden" />}
+                <h2 className={cn("min-w-0 flex-1 truncate font-titulo text-[17px] font-semibold tracking-[-0.01em] max-[359px]:text-[15px]", passo && vista === "conversa" && "max-[359px]:invisible")}>{NOME[vista]}</h2>
                 {botaoDaVista("saber", BookOpen)}
                 {botaoDaVista("historico", History)}
-                {(falas.length > 0 || vista !== "conversa") && <button type="button" onClick={() => { nova(); setVista("conversa"); }} aria-label="Nova conversa" title="Nova conversa" className={QUADRADO}><Plus className="h-5 w-5" /></button>}
+                {(falas.length > 0 || vista !== "conversa") && <button type="button" onClick={() => { nova(); setVista("conversa"); setDoHistorico(false); }} aria-label="Nova conversa" title="Nova conversa" className={QUADRADO}><Plus className="h-5 w-5" /></button>}
                 <button type="button" onClick={onFechar} aria-label="Fechar o assistente" title="Fechar" className={QUADRADO}><X className="h-5 w-5" /></button>
             </div>
 
-            {vista === "saber" && <OQueEuSei />}
+            {vista === "saber" && <OQueEuSei onTexto={onTexto} />}
             {vista === "historico" && (
                 <Historico
                     atual={conversaId}
-                    onAbrir={async (id) => { const erro = await reabrir(id); if (!erro) { colado.current = true; setVista("conversa"); } return erro; }}
-                    onApagada={(id) => { if (id === null || id === conversaId) nova(); }}
+                    onAbrir={async (id) => { const erro = await reabrir(id); if (!erro) { colado.current = true; setVista("conversa"); setDoHistorico(true); } return erro; }}
+                    onApagada={(id) => { if (id === null || id === conversaId) { nova(); setDoHistorico(false); } }}
                 />
             )}
             {vista === "conversa" && <><div ref={conversa} role="log" aria-label="Conversa com o assistente" aria-busy={ocupado} tabIndex={0} onScroll={(e) => { const c = e.currentTarget; colado.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; }} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3.5 pb-3.5 outline-none [scrollbar-color:#4a463f_transparent] [scrollbar-width:thin]">

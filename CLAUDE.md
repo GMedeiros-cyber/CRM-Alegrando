@@ -14,6 +14,7 @@ Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --v
 ## Como os testes funcionam
 
 - `testes/rodar.mjs`: apaga todos os segredos do ambiente, sobe o CRM e roda os cenários.
+- `testes/google-falso.ts`: a agenda do Google, com os eventos na tabela `google_agenda` do banco-falso.
 - `testes/banco-falso.mjs`: faz papel de Supabase, WhatsApp (Z-API), n8n e R2. Tabela ou função nova do banco precisa ser imitada aqui.
 - `testes/dados.mjs`: os leads e mensagens de cada cenário.
 - `testes/banco-de-teste.mjs`: confere, só lendo, as funções reais no Supabase de teste.
@@ -23,7 +24,7 @@ Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --v
 
 - Mapa do que ele lê e muda: `docs/ia-kanban.md`. Código em `src/lib/ia`.
 - O modelo só chama `usar` (`executar.ts`). Mudança vira pedido em `ia_acoes` e só roda no clique da pessoa. Nunca dê ao modelo SQL, a service key ou o caminho do `confirmar`.
-- O painel é um só, no layout. Tela nova usa `useTelaDoAssistente` e põe as perguntas em `src/components/assistente/sugestoes.ts`.
+- O painel é um só, no layout. Tela nova usa `useTelaDoAssistente` e põe as perguntas em `src/components/assistente/sugestoes.ts`. O que ele cobre continua montado, e a seta volta para lá (`volta`).
 - O que ele sabe da Alegrando fica em `ia_conhecimento` e é consultado, nunca posto no prompt. Regra da equipe só entra com o clique da pessoa.
 - Função nova: entra em `src/lib/ia`, no mapa e em `testes/funcoes`. O teste acusa função sem teste ou fora do mapa. Só elas: `npm run testar -- ia`.
 

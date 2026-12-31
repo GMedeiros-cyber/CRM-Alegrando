@@ -27,17 +27,18 @@ const quando = (iso: string) => (iso ? new Date(iso).toLocaleString("pt-BR", { d
 const OPCOES_STATUS = STATUS_CONTRATO.map((s) => ({ valor: s, rotulo: ROTULO_STATUS[s] }));
 const forte = "font-bold text-[#171614] dark:text-white";
 
-export function AbaPasseio({ cliente, etiquetas, ficha, carregandoAgenda, onAviso }: {
+export function AbaPasseio({ cliente, etiquetas, ficha, carregandoAgenda, versao, onAviso }: {
     cliente: ClienteDetail;
     etiquetas: LeadLabel[];
     ficha: Ficha;
     carregandoAgenda: boolean;
+    versao?: number;
     onAviso: (a: Aviso) => void;
 }) {
     const nome = ficha.form.nome.trim() || telefoneLegivel(cliente.telefone);
     return (
         <>
-            {definicaoDoLead(etiquetas).contratos && <Contratos leadId={cliente.id} nome={nome} onAviso={onAviso} />}
+            {definicaoDoLead(etiquetas).contratos && <Contratos leadId={cliente.id} nome={nome} versao={versao} onAviso={onAviso} />}
             <Followup ficha={ficha} nome={nome} />
             <Fotos ficha={ficha} nome={nome} semNome={!ficha.form.nome.trim()} />
             <Agenda ficha={ficha} carregando={carregandoAgenda} />
@@ -46,7 +47,7 @@ export function AbaPasseio({ cliente, etiquetas, ficha, carregandoAgenda, onAvis
     );
 }
 
-function Contratos({ leadId, nome, onAviso }: { leadId: string; nome: string; onAviso: (a: Aviso) => void }) {
+function Contratos({ leadId, nome, versao, onAviso }: { leadId: string; nome: string; versao?: number; onAviso: (a: Aviso) => void }) {
     const [lista, setLista] = useState<Contrato[] | "carregando" | "erro">("carregando");
     /** `null` = fechada; "novo" ou o contrato aberto. */
     const [janela, setJanela] = useState<Contrato | "novo" | null>(null);
@@ -54,7 +55,7 @@ function Contratos({ leadId, nome, onAviso }: { leadId: string; nome: string; on
     const carregar = useCallback(() => {
         listContratos(leadId).then((r) => setLista(r.ok ? r.contratos : "erro"), () => setLista("erro"));
     }, [leadId]);
-    useEffect(carregar, [carregar]);
+    useEffect(carregar, [carregar, versao]);
 
     const trocar = (c: Contrato) => setLista((l) => (Array.isArray(l) ? (l.some((x) => x.id === c.id) ? l.map((x) => (x.id === c.id ? c : x)) : [c, ...l]) : [c]));
 

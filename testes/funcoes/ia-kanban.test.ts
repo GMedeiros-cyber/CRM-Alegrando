@@ -30,6 +30,23 @@ test("resumo e quadro contam a mesma coisa", async () => {
         assert.equal((await ler<{ total: number }>("ver_quadro", { etapa_id: e.id, situacao: "espera" })).total, e.esperando_resposta);
     }
 });
+test("números do Dashboard vão prontos: comparação, percentual e horário", async () => {
+    type N = { contatos_novos: { total: number; por_mes: string[]; comparacao: string }; primeira_resposta: { conversas: number; respondidas_em_ate_1_hora: string; ficaram_sem_resposta: number } | string; horario_com_mais_mensagens: string | null; contatos_no_crm: number };
+    const n = await ler<N>("ver_numeros", { meses: 12 });
+    assert.equal(n.contatos_novos.total, 120);
+    assert.equal(n.contatos_no_crm, 120);
+    assert.match(n.contatos_novos.comparacao, /quando o CRM começou|O melhor mês/);
+    assert.ok(typeof n.primeira_resposta === "object" && /^\d+ \(\d+%\)$/.test(n.primeira_resposta.respondidas_em_ate_1_hora));
+    // Sem a função no banco ele diz o que falta, e os contatos continuam.
+    await mundo.regras({ sumir: ["dashboard_numeros"] });
+    const basico = await ler<N>("ver_numeros");
+    assert.equal(basico.contatos_novos.total, 120);
+    assert.match(String(basico.primeira_resposta), /atualização/);
+    await mundo.regras({ sumir: [], quebrar: ["dashboard_numeros"] });
+    await recusa("ver_numeros", {}, /números/);
+    await mundo.regras({ quebrar: [] });
+    await recusa("ver_numeros", { meses: 5 }, /./);
+});
 test("quadro filtra por busca, tag e atendente, e corta no limite", async () => {
     type Q = { total: number; mostrando: number; leads: { id: string; nome: string; tags: string[]; atendente_id: string | null }[] };
     assert.deepEqual((await ler<Q>("ver_quadro", { busca: "exemplo 10" })).leads.map((l) => l.nome).sort(), ["Colégio Exemplo 10", ...Array.from({ length: 10 }, (_, i) => `Colégio Exemplo ${100 + i}`)].sort());

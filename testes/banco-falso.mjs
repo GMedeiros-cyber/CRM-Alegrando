@@ -42,7 +42,7 @@ function zerar() {
         ["teste/audio.ogg", { tipo: "audio/wav", corpo: silencio(2) }],
     ]);
     saidas = [];
-    regras = { recusar: [], quebrar: [], surdo: false, lento: 0, atrasar: null };
+    regras = { recusar: [], quebrar: [], sumir: [], surdo: false, lento: 0, atrasar: null };
     consultas = [];
     ia = { roteiro: [], pedidos: [], significados: 0 };
 }
@@ -186,6 +186,28 @@ const RPC = {
         const l = T["Clientes _WhatsApp"];
         return { leads_total: l.length, leads_alegrando: l.length, leads_festas: 0, ia_ativa: l.filter((c) => c.ia_ativa).length, ia_manual: l.filter((c) => !c.ia_ativa).length, followups_count: 0 };
     },
+    /** Conta curta de 20261231200000_dashboard_numeros.sql: um período só vale para os três. O SQL de verdade é provado em `dashboard-sql.test.ts`. */
+    dashboard_numeros({ p_canal }) {
+        const sp = (iso) => new Date(new Date(iso).getTime() - 3 * 3_600_000), por = {}, horas = {}, espera = [];
+        for (const c of T["Clientes _WhatsApp"].filter((x) => x.canal === p_canal)) { const m = sp(c.created_at).toISOString().slice(0, 7); por[m] = (por[m] ?? 0) + 1; }
+        for (const c of conversas({ p_canal }).filter((x) => !x.telefone.endsWith("-group"))) {
+            const ms = [...c.ms].reverse();
+            ms.forEach((m, i) => {
+                if (!doCliente(m)) return;
+                const d = sp(m.created_at), dia = d.getUTCDay() || 7, h = d.getUTCHours();
+                if (dia < 7 && h >= 7 && h <= 19) horas[`${dia},${h}`] = (horas[`${dia},${h}`] ?? 0) + 1;
+                if (i && doCliente(ms[i - 1])) return;
+                const r = ms.slice(i).find((x) => !doCliente(x));
+                espera.push(r ? (new Date(r.created_at) - new Date(m.created_at)) / 60_000 : null);
+            });
+        }
+        const ok = espera.filter((x) => x !== null).sort((a, b) => a - b), tres = (v) => ({ 3: v, 6: v, 12: v });
+        return {
+            contatos: Object.entries(por).sort().map(([mes, n]) => ({ mes, n })), antes: tres(null),
+            resposta: tres({ n: espera.length, ate1h: ok.filter((x) => x <= 60).length, sem: espera.length - ok.length, mediana: ok.length ? Math.round(ok[Math.floor(ok.length / 2)]) : null }),
+            mapa: tres(Object.entries(horas).map(([k, n]) => [...k.split(",").map(Number), n])),
+        };
+    },
     reorder_kanban_columns: ({ column_ids, new_positions }) => { column_ids.forEach((id, i) => { T.kanban_columns.find((k) => k.id === id).position = new_positions[i]; }); return null; },
     reorder_task_lists: ({ list_ids, new_positions }) => { list_ids.forEach((id, i) => { T.task_lists.find((k) => k.id === id).position = new_positions[i]; }); return null; },
 };
@@ -298,7 +320,7 @@ function rest(q, r, url, corpo) {
 
     if (nome.startsWith("rpc/")) {
         const f = RPC[nome.slice(4)];
-        if (!f) return erro(r, 404, "PGRST202", "função não existe");
+        if (!f || regras.sumir.includes(nome.slice(4))) return erro(r, 404, "PGRST202", "função não existe");
         r.setHeader("content-type", "application/json");
         return r.end(JSON.stringify(f(json)));
     }

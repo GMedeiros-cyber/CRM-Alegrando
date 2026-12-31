@@ -2,125 +2,60 @@
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/auth";
-import { canalDaConsulta } from "@/lib/canal";
+import { CANAL_ATIVO } from "@/lib/canal";
+import type { FollowupLigado, NumerosDoBanco } from "@/lib/painel";
 
-// =============================================
-// DASHBOARD STATS — RPC agregada (substitui 3 fetches)
-// =============================================
-
-export type DashboardStats = {
-    leadsTotal: number;
-    leadsAlegrando: number;
-    leadsFestas: number;
-    iaAtiva: number;
-    iaManual: number;
-    followupsCount: number;
-};
-
-export async function getDashboardStats(): Promise<DashboardStats> {
-    await requireAuth();
-    const supabase = createServerSupabaseClient();
-
-    const { data, error } = await supabase.rpc("get_dashboard_stats");
-
-    if (error || !data) {
-        console.error("[dashboard] Erro em get_dashboard_stats:", error?.message);
-        return {
-            leadsTotal: 0,
-            leadsAlegrando: 0,
-            leadsFestas: 0,
-            iaAtiva: 0,
-            iaManual: 0,
-            followupsCount: 0,
-        };
-    }
-
-    const row = data as Record<string, number>;
-    return {
-        leadsTotal:     row.leads_total     ?? 0,
-        leadsAlegrando: row.leads_alegrando ?? 0,
-        leadsFestas:    row.leads_festas    ?? 0,
-        iaAtiva:        row.ia_ativa        ?? 0,
-        iaManual:       row.ia_manual       ?? 0,
-        followupsCount: row.followups_count ?? 0,
-    };
+type Falha = { ok: false };
+/** O motivo técnico fica no log. A tela diz que falhou: zero no lugar do erro parecia "não há nada". */
+function falhou(onde: string, motivo: string | undefined): Falha {
+    console.error(`[dashboard] ${onde}:`, motivo ?? "sem dados");
+    return { ok: false };
 }
 
-// =============================================
-// LEADS POR MÊS — chart-specific
-// =============================================
-
-export async function getLeadsPorMes(
-    canal?: string
-): Promise<{ mes: string; leads: number }[]> {
+/** Quantos contatos existem, e quantos a Jade atende. */
+export async function getQuemAtende(): Promise<{ ok: true; total: number; jade: number; equipe: number } | Falha> {
     await requireAuth();
-    const supabase = createServerSupabaseClient();
-
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-
-    let query = supabase
-        .from("Clientes _WhatsApp")
-        .select("created_at")
-        .gte("created_at", sixMonthsAgo.toISOString())
-        .order("created_at", { ascending: true });
-
-    // Sempre com canal: sem a cláusula o gráfico volta a somar os leads de
-    // festas, que continuam no banco.
-    query = query.eq("canal", canalDaConsulta(canal));
-
-    const { data: leads, error } = await query;
-
-    if (error || !leads) {
-        return [];
-    }
-
-    const meses = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const groups: Record<string, number> = {};
-
-    for (const lead of leads) {
-        if (!lead.created_at) continue;
-        const d = new Date(lead.created_at);
-        const key = `${d.getFullYear()}-${String(d.getMonth()).padStart(2, "0")}`;
-        groups[key] = (groups[key] || 0) + 1;
-    }
-
-    return Object.entries(groups)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, count]) => {
-            const [, monthStr] = key.split("-");
-            return { mes: meses[parseInt(monthStr)], leads: count };
-        });
+    const { data, error } = await createServerSupabaseClient().rpc("get_dashboard_stats");
+    if (error || !data) return falhou("quem atende", error?.message);
+    const l = data as Record<string, number>;
+    return { ok: true, total: l.leads_total ?? 0, jade: l.ia_ativa ?? 0, equipe: l.ia_manual ?? 0 };
 }
 
-// =============================================
-// FOLLOW-UPS ATIVOS — lista detalhada para o card
-// =============================================
-
-export async function getFollowupsAtivos(): Promise<{
-    telefone: string;
-    nome: string;
-    ultimoPasseio: string | null;
-    followupDias: number;
-    followupHora: string;
-    followupEnviado: boolean;
-}[]> {
+/**
+ * Contatos novos, primeira resposta e horários, dos três períodos de uma vez.
+ * `completo: false` = a migration 20261231200000 ainda não rodou: só os contatos vêm.
+ */
+export async function getNumeros(): Promise<{ ok: true; completo: boolean; numeros: NumerosDoBanco } | Falha> {
     await requireAuth();
     const supabase = createServerSupabaseClient();
-    const { data, error } = await supabase
-        .from("Clientes _WhatsApp")
+    const { data, error } = await supabase.rpc("dashboard_numeros", { p_canal: CANAL_ATIVO });
+    if (!error && data) return { ok: true, completo: true, numeros: data as NumerosDoBanco };
+    if (error?.code !== "PGRST202") return falhou("números", error?.message);
+
+    const desde = new Date();
+    desde.setUTCMonth(desde.getUTCMonth() - 11, 1);
+    const basico = await supabase.from("Clientes _WhatsApp").select("created_at").eq("canal", CANAL_ATIVO).gte("created_at", desde.toISOString().slice(0, 10));
+    if (basico.error) return falhou("contatos por mês", basico.error.message);
+    const por = new Map<string, number>();
+    for (const { created_at } of basico.data as { created_at: string | null }[]) {
+        const mes = created_at && new Date(created_at).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+        if (mes) por.set(mes, (por.get(mes) ?? 0) + 1);
+    }
+    return { ok: true, completo: false, numeros: { contatos: [...por].map(([mes, n]) => ({ mes, n })), antes: {}, resposta: {}, mapa: {} } };
+}
+
+/** Leads com o follow-up automático ligado. */
+export async function getFollowupsLigados(): Promise<{ ok: true; lista: FollowupLigado[] } | Falha> {
+    await requireAuth();
+    const { data, error } = await createServerSupabaseClient().from("Clientes _WhatsApp")
         .select("telefone, nome, ultimo_passeio, followup_dias, followup_hora, followup_enviado")
-        .eq("followup_ativo", true)
-        .order("ultimo_passeio", { ascending: false });
-
-    if (error || !data) return [];
-
-    return data.map(d => ({
-        telefone: String(d.telefone),
-        nome: d.nome || "Sem nome",
-        ultimoPasseio: d.ultimo_passeio || null,
-        followupDias: d.followup_dias ?? 45,
-        followupHora: d.followup_hora || "09:00",
-        followupEnviado: d.followup_enviado ?? false,
-    }));
+        .eq("canal", CANAL_ATIVO).eq("followup_ativo", true);
+    if (error || !data) return falhou("follow-ups", error?.message);
+    return {
+        ok: true,
+        lista: data.map((d) => ({
+            telefone: String(d.telefone), nome: d.nome?.trim() || String(d.telefone), ultimoPasseio: d.ultimo_passeio || null,
+            followupDias: d.followup_dias ?? 45, followupHora: d.followup_hora || "09:00", followupEnviado: d.followup_enviado ?? false,
+        })),
+    };
 }

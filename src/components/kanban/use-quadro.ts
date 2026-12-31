@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { CANAL_ATIVO } from "@/lib/canal";
 import type { TaskItem } from "@/lib/ficha";
+import type { AvisoDaTela } from "@/components/ui/aviso";
 import { MOTIVOS, reordenar, type EtapaDoQuadro, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
 import { nomeDaEtapa } from "@/lib/previa-conversa";
 import {
@@ -11,7 +12,6 @@ import {
     type CamposDaEtapa, type Quadro,
 } from "@/lib/actions/kanban";
 
-export type AvisoDoQuadro = { tipo: "certo" | "erro"; texto: string; desfazer?: () => void };
 type Resposta = { ok: true } | { ok: false; error: string };
 
 export const SEM_REDE = "Confira a internet e tente de novo.";
@@ -31,7 +31,7 @@ export function useQuadro({ antesDeMudar }: {
     const [quadro, setQuadro] = useState<Omit<Quadro, "ok"> | null>(null);
     const [erro, setErro] = useState(false);
     const [comParados, setComParados] = useState(false);
-    const [aviso, setAviso] = useState<AvisoDoQuadro | null>(null);
+    const [aviso, setAviso] = useState<AvisoDaTela | null>(null);
     const quadroRef = useRef(quadro);
     const comParadosRef = useRef(false);
     const versao = useRef(0);

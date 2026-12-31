@@ -59,7 +59,7 @@ import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
 import { pegarRascunhoDaIa } from "@/lib/rascunho-da-ia";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { PergunteAqui } from "@/components/assistente/pergunte";
-import { useIa, useTelaDoAssistente } from "@/components/assistente/provedor";
+import { useIa, useTelaDoAssistente, VOLTAR_PARA_A_FICHA } from "@/components/assistente/provedor";
 import { useMidia } from "@/hooks/useMidia";
 import { isGooglePickerOpen } from "@/components/emails/drive-picker-button";
 
@@ -239,7 +239,7 @@ export function ConversasLayout() {
     const canalFiltro = CANAL_ATIVO;
     const [iaFiltro, setIaFiltro] = useState<FiltroIa>("todos");
     const [tipoFiltro, setTipoFiltro] = useState<FiltroTipo>("todos");
-    const [aba, setAba] = useState<ListaAba>("todas");
+    const [aba, setAba] = useState<ListaAba>(searchParams.get("aba") === "aguardando" ? "aguardando" : "todas");
     const [contagens, setContagens] = useState<ContagensAbas>({ todas: 0, aguardando: null, naoLidas: 0, favoritos: 0, emails: 0 });
 
     const [labelFiltro, setLabelFiltro] = useState<string[]>([]);
@@ -371,6 +371,8 @@ export function ConversasLayout() {
 
     // Painel de detalhes recolhível (desktop) — libera espaço para o chat
     const [detailsCollapsed, setDetailsCollapsed] = useState(false);
+    /** Sobe quando a IA muda algo: a ficha relê o que busca sozinha. */
+    const [versaoDaIa, setVersaoDaIa] = useState(0);
     useEffect(() => {
         if (localStorage.getItem("crm_details_collapsed") === "1" && !new URLSearchParams(window.location.search).has("focus")) setDetailsCollapsed(true);
     }, []);
@@ -1693,6 +1695,7 @@ export function ConversasLayout() {
                     : c)));
             }}
             onAviso={setToast}
+            versao={versaoDaIa}
         />
     );
 
@@ -1701,21 +1704,24 @@ export function ConversasLayout() {
     // A ficha cede o lugar ao Assistente e volta como estava quando ele fecha.
     const { aberta: iaAberta, fechar: fecharIa } = useIa();
     const fichaRecolhida = detailsCollapsed || iaAberta;
+    const fichaEmbaixo = !!selectedTelefone && (larga ? !detailsCollapsed : mobileDetailsOpen);
     useTelaDoAssistente({
         lead: cliente && !isGroupTelefone(cliente.telefone) ? { telefone: cliente.telefone, nome: cliente.nome || cliente.telefone } : null,
         onMudou: () => {
             clientesListCache.current.clear();
             agendamentosCache.current = null;
+            setVersaoDaIa((v) => v + 1);
             void loadList();
             if (selectedTelefone) void loadCliente(selectedTelefone, selectedCanal);
         },
-        onAbrir: () => setMobileDetailsOpen(false),
+        volta: fichaEmbaixo ? VOLTAR_PARA_A_FICHA : selectedTelefone && !larga ? "Voltar para a conversa" : null,
         onTelefone: (telefone) => void handleSelectCliente(telefone, CANAL_ATIVO),
         onRascunho: (r) => {
             // O que a pessoa já tinha escrito fica: o texto novo entra embaixo.
             const junto = (atual: string) => (atual.trim() ? `${atual.trimEnd()}\n\n${r.texto}` : r.texto);
             if (r.telefone === selectedTelefone) {
                 if (editandoMsg || attachments.length) return false;
+                setMobileDetailsOpen(false);
                 setChatMessage(junto);
                 if (!celular) chatInputRef.current?.focus();
             } else {

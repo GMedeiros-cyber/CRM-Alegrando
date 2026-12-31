@@ -60,7 +60,8 @@ const nextConfig: NextConfig = {
 };
 
 /**
- * Só no `npm run testar`: troca o login do Clerk por um de mentira e usa outra
+ * Só no `npm run testar`: troca o login do Clerk e a agenda do Google por
+ * outros de mentira e usa outra
  * pasta de saída. Precisa das DUAS condições. A fase vem do próprio comando, e
  * `next build` nunca é a de desenvolvimento: a variável esquecida num deploy
  * não abre o CRM.
@@ -75,6 +76,7 @@ const nextConfigDeTeste: NextConfig = {
     resolveAlias: {
       "@clerk/nextjs": "./testes/clerk-falso.tsx",
       "@clerk/nextjs/server": "./testes/clerk-servidor-falso.ts",
+      googleapis: "./testes/google-falso.ts",
     },
   },
 };

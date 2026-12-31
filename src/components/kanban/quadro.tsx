@@ -1,23 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
-import { AlertCircle, Check, CheckCircle2, List, Plus, Search, X, Kanban as IconeQuadro } from "lucide-react";
+import { Check, List, Plus, Search, X, Kanban as IconeQuadro } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMidia } from "@/hooks/useMidia";
 import { FOCO } from "@/components/ui/janela";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Escolha } from "@/components/conversas/ficha/escolha";
-import type { Aviso } from "@/components/conversas/ficha/partes";
+import type { Aviso as AvisoDaFicha } from "@/components/conversas/ficha/partes";
+import { Aviso } from "@/components/ui/aviso";
 import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
 import { isGooglePickerOpen } from "@/components/emails/drive-picker-button";
 import { getEncerrados, moverLead } from "@/lib/actions/kanban";
 import { getUsersList } from "@/lib/actions/tasks";
 import type { TaskItem } from "@/lib/ficha";
 import { nomeDaEtapa } from "@/lib/previa-conversa";
-import { buscaNoQuadro, corDaFase, DIAS_LIMITE_PADRAO, FASES, ordemDoQuadro, passaNoFiltro, type EtapaDoQuadro, type FaseId, type FiltroDoQuadro, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
+import { buscaNoQuadro, corDaFase, DIAS_LIMITE_PADRAO, ehFase, FASES, ordemDoQuadro, passaNoFiltro, type EtapaDoQuadro, type FaseId, type FiltroDoQuadro, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
 import { PergunteAqui } from "@/components/assistente/pergunte";
-import { useIa, useTelaDoAssistente } from "@/components/assistente/provedor";
+import { useIa, useTelaDoAssistente, VOLTAR_PARA_A_FICHA } from "@/components/assistente/provedor";
 import { Cartao, type Pessoa } from "./cartao";
 import { confete } from "./confete";
 import { Etapa } from "./etapa";
@@ -88,11 +90,17 @@ export function Quadro() {
 
     const [vista, setVista] = useState<Vista>("quadro");
     const [busca, setBusca] = useState("");
-    const [filtro, setFiltro] = useState<FiltroDoQuadro | null>(null);
+    // Links do Dashboard: `?filtro=atrasada` já abre recortado; `?fase=fechar`, na fase.
+    const pedido = useSearchParams(), filtroPedido = pedido.get("filtro");
+    const [filtro, setFiltro] = useState<FiltroDoQuadro | null>(FILTROS.find((f) => f === filtroPedido) ?? null);
     const [quem, setQuem] = useState(TODOS);
     const [etapaAtual, setEtapaAtual] = useState<string | null>(null);
     const [abertoId, setAbertoId] = useState<string | null>(null);
-    // Ficha e assistente dividem o mesmo lugar: abrir um fecha o outro.
+    /** Ficha aberta por um lead citado na conversa: dela dá para voltar ao assistente. */
+    const [vindaDaIa, setVindaDaIa] = useState<string | null>(null);
+    /** Sobe quando a IA muda algo: a ficha aberta relê. */
+    const [versaoDaIa, setVersaoDaIa] = useState(0);
+    // O assistente cobre a ficha, que continua montada: ao voltar, a aba e o texto pela metade estão lá.
     const { aberta: iaAberta, abrir: abrirPainelDaIa, fechar: fecharIa, sugeridos } = useIa();
     const [janela, setJanela] = useState<Janela>(null);
     const [encerrados, setEncerrados] = useState<LeadDoQuadro[] | "erro" | null>(null);
@@ -147,7 +155,7 @@ export function Quadro() {
         setAbertoId((a) => (a === id ? null : a));
         void acoes.current.encerrarUso(id, m);
     }, []);
-    const onAbrir = useCallback((id: string) => { if (iaAberta) fecharIa(false); setAbertoId((a) => (a === id ? null : id)); }, [iaAberta, fecharIa]);
+    const onAbrir = useCallback((id: string) => { if (iaAberta) fecharIa(false); setVindaDaIa(null); setAbertoId((a) => (a === id && !iaAberta ? null : id)); }, [iaAberta, fecharIa]);
     const onPasso = useCallback((id: string) => setJanela({ tipo: "passo", leadId: id }), []);
     const onFeito = useCallback((id: string, t: TaskItem) => void acoes.current.concluirTarefa(id, t), []);
     const onMover = useCallback((id: string) => setJanela({ tipo: "mover", leadId: id }), []);
@@ -195,6 +203,14 @@ export function Quadro() {
             if (q && alvo) q.scrollTo({ left: alvo.offsetLeft - q.offsetLeft, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
         });
     }
+    const fasePedida = useRef(pedido.get("fase")), carregou = !!quadro;
+    useEffect(() => {
+        if (!carregou || !ehFase(fasePedida.current)) return;
+        const f = fasePedida.current;
+        fasePedida.current = null;
+        requestAnimationFrame(() => irParaFase(f));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- só na chegada: depois quem manda é a pessoa
+    }, [carregou]);
     // A aba da etapa escolhida fica sempre à vista no celular.
     const abas = useRef<HTMLDivElement>(null);
     useEffect(() => { abas.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [daVez?.id, celular, vista]);
@@ -209,7 +225,7 @@ export function Quadro() {
         agendarReleitura();
     }
 
-    const avisarFicha = useCallback((a: Aviso) => setAviso({ tipo: a.type === "error" ? "erro" : "certo", texto: a.text }), [setAviso]);
+    const avisarFicha = useCallback((a: AvisoDaFicha) => setAviso({ tipo: a.type === "error" ? "erro" : "certo", texto: a.text }), [setAviso]);
     const fecharPainel = useCallback(() => { setAbertoId(null); agendarReleitura(); }, [agendarReleitura]);
     const painel = (modo: "coluna" | "folha") => aberto && (
         <PainelLead
@@ -225,6 +241,8 @@ export function Quadro() {
             onVoltar={() => void trazerDeVolta(aberto)}
             onAviso={avisarFicha}
             onPerguntar={() => abrirIa(aberto)}
+            onAssistente={vindaDaIa === aberto.id ? () => abrirPainelDaIa() : undefined}
+            versao={versaoDaIa}
         />
     );
 
@@ -236,9 +254,10 @@ export function Quadro() {
     function abrirCitado(id: string) {
         if (!quadro?.leads.some((l) => l.id === id) && !listaDeEncerrados.some((l) => l.id === id)) { setAviso({ tipo: "erro", texto: "Este lead está fora do quadro agora. Procure em Encerrados ou nos parados." }); return; }
         fecharIa(false);
+        setVindaDaIa(id);
         setAbertoId(id);
     }
-    useTelaDoAssistente({ onMudou: agendarReleitura, onAbrir: () => setAbertoId(null), onLead: abrirCitado });
+    useTelaDoAssistente({ onMudou: () => { agendarReleitura(); setVersaoDaIa((v) => v + 1); }, onLead: abrirCitado, volta: aberto ? VOLTAR_PARA_A_FICHA : null });
     /** Os alertas do quadro viram convite no botão. É conta da tela, não gasta a IA. */
     const vivas = useMemo(() => {
         const n = (f: FiltroDoQuadro) => (quadro?.leads ?? VAZIO).filter((l) => passaNoFiltro(l, f, limite(l), agora)).length;
@@ -266,15 +285,7 @@ export function Quadro() {
     return (
         // `data-tela-cheia` tira a margem e o teto de largura do layout do app.
         <div ref={raiz} data-tela-cheia className="flex h-[calc(100dvh-var(--menu-baixo))] overflow-hidden bg-[#F6F1E7] text-[#171614] dark:bg-[#141c2c] dark:text-white">
-            <div role="status" className="pointer-events-none fixed inset-x-4 top-4 z-[70] flex justify-center">
-                {aviso && (
-                    <div className="pointer-events-auto flex max-w-lg items-center gap-2.5 rounded-[24px] bg-[#171614] py-2 pl-4 pr-2 text-[13.5px] font-semibold text-white shadow-xl shadow-black/20 animate-in fade-in slide-in-from-top-3 motion-reduce:animate-none dark:bg-white dark:text-[#171614]">
-                        {aviso.tipo === "certo" ? <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-[#7BD1A0] dark:text-[#2F7D55]" /> : <AlertCircle className="h-[18px] w-[18px] shrink-0 text-[#FF9A6E] dark:text-[#B3261E]" />}
-                        <span className="min-w-0 py-1.5 pr-2">{aviso.texto}</span>
-                        {aviso.desfazer && <button type="button" onClick={aviso.desfazer} className={cn("h-9 shrink-0 rounded-full bg-white px-4 text-[13px] font-bold text-[#171614] hover:bg-[#EFE8DB] dark:bg-[#171614] dark:text-white dark:hover:bg-[#2E2B27] [@media(hover:none)]:h-10", FOCO)}>Desfazer</button>}
-                    </div>
-                )}
-            </div>
+            <Aviso aviso={aviso} />
 
             <div className="relative flex min-w-0 flex-1 flex-col gap-2.5 pt-3 md:gap-3.5 md:pl-1 md:pt-4">
                 <header className={cn("flex shrink-0 flex-wrap items-center gap-2 px-3.5 md:gap-2.5 md:pl-0", lateral)}>
@@ -372,7 +383,7 @@ export function Quadro() {
             </div>
 
             {larga && aberto && (
-                <aside aria-label="Ficha do lead" className="w-[372px] shrink-0 overflow-hidden border-l border-[#E6DDCD] animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none dark:border-[#2d3347]">{painel("coluna")}</aside>
+                <aside aria-label="Ficha do lead" hidden={iaAberta} className="w-[372px] shrink-0 overflow-hidden border-l border-[#E6DDCD] animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none dark:border-[#2d3347]">{painel("coluna")}</aside>
             )}
             <Sheet open={!!aberto && !larga} onOpenChange={(v) => { if (!v) fecharPainel(); }}>
                 {/* Guardas do campo de e-mail que mora na ficha: ver portal-guards.ts. */}

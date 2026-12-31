@@ -130,7 +130,7 @@ export function ordemDoQuadro(agora: number) {
     };
 }
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export function buscaNoQuadro(l: Pick<LeadDoQuadro, "nome" | "telefone">, termo: string): boolean {
     const t = semAcento(termo.trim());
     if (!t) return true;

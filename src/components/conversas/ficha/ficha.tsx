@@ -43,13 +43,15 @@ export interface FichaProps {
     onExcluir: () => Promise<void>;
     onEmailLido: (quantidade: number) => void;
     onAviso: (a: Aviso) => void;
+    /** Muda quando a IA alterou algo: o que a ficha busca sozinha, como os contratos, relê. */
+    versao?: number;
 }
 
 /**
  * Ficha do lead. Monte com `key` do cliente: confirmação aberta, texto pela
  * metade e janela pertencem a quem estava na tela, e nunca ao próximo.
  */
-export function Ficha({ cliente, grupo, ficha, colunas, todasAsTags, tags, carregandoAgenda, emailsNovos, campoEmFoco, onFocado, modo, onFechar, onJade, onAniversario, onExcluir, onEmailLido, onAviso }: FichaProps) {
+export function Ficha({ cliente, grupo, ficha, colunas, todasAsTags, tags, carregandoAgenda, emailsNovos, campoEmFoco, onFocado, modo, onFechar, onJade, onAniversario, onExcluir, onEmailLido, onAviso, versao }: FichaProps) {
     const festas = cliente.canal === "festas";
     const abas: Aba[] = [...(grupo ? ["grupo" as const] : []), ...(festas ? [] : ["passeio" as const]), "dados", "emails", "tarefas"];
     const [aba, setAba] = useState<Aba>(campoEmFoco ? "dados" : abas[0]);
@@ -97,7 +99,7 @@ export function Ficha({ cliente, grupo, ficha, colunas, todasAsTags, tags, carre
     }
 
     const conteudo: Record<Aba, React.ReactNode> = {
-        passeio: <AbaPasseio cliente={cliente} etiquetas={cliente.labels} ficha={ficha} carregandoAgenda={carregandoAgenda} onAviso={onAviso} />,
+        passeio: <AbaPasseio cliente={cliente} etiquetas={cliente.labels} ficha={ficha} carregandoAgenda={carregandoAgenda} versao={versao} onAviso={onAviso} />,
         grupo: <AbaGrupo telefone={cliente.telefone} />,
         dados: <AbaDados cliente={cliente} grupo={grupo} etiquetas={cliente.labels} form={form} onMudar={ficha.mudar} onGravar={() => void ficha.gravar()} onAniversario={onAniversario} onExcluir={onExcluir} onLimpar={ficha.limparConversa} onAviso={onAviso} />,
         emails: (

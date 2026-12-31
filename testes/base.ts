@@ -23,8 +23,8 @@ export const mundo = {
     conversa: async (telefone: string) => (await pedir<Linha[]>("tabela", { nome: "messages" })).filter((m) => m.telefone === telefone),
     inserir: (nome: string, linha: object, avisa = true) => pedir<Linha>("inserir", { nome, linha, avisa }),
     mudar: (nome: string, id: string, valores: object) => pedir<Linha>("mudar", { nome, id, valores }),
-    /** `recusar`: rotas da Z-API que devolvem erro. `quebrar`: tabelas ou funções que falham. `surdo`: sem tempo real. `atrasar`: demora nas consultas com esse texto, como "PATCH Clientes"; com `depois`, a resposta é de antes da demora. */
-    regras: (r: { recusar?: string[]; quebrar?: string[]; surdo?: boolean; lento?: number; atrasar?: { em: string; ms: number; depois?: boolean } | null }) => pedir("regras", r),
+    /** `recusar`: rotas da Z-API que devolvem erro. `quebrar`: tabelas ou funções que falham. `sumir`: funções que o banco ainda não tem. `surdo`: sem tempo real. `atrasar`: demora nas consultas com esse texto, como "PATCH Clientes"; com `depois`, a resposta é de antes da demora. */
+    regras: (r: { recusar?: string[]; quebrar?: string[]; sumir?: string[]; surdo?: boolean; lento?: number; atrasar?: { em: string; ms: number; depois?: boolean } | null }) => pedir("regras", r),
     saidas: () => pedir<Saida[]>("saidas"),
     whatsapp: async (rota?: string) => (await pedir<Saida[]>("saidas")).filter((s) => s.para === "whatsapp" && (!rota || s.rota === rota)),
     /** O que a OpenAI de mentira vai responder, na ordem. */

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, MessageSquare, Sparkles, Undo2 } from "lucide-react";
+import { ArrowLeft, Loader2, MessageSquare, Sparkles, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FOCO } from "@/components/ui/janela";
 import { AvatarLead } from "@/components/conversas/avatar-lead";
@@ -28,7 +28,7 @@ const NINGUEM = "ninguem";
  * A mesma ficha de Conversas, ao lado do quadro. Monte com `key` do lead.
  * O que muda aqui muda no banco pelas mesmas funções, e o quadro relê depois.
  */
-export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente, onMudou, onExcluido, onVoltar, onAviso, onPerguntar }: {
+export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente, onMudou, onExcluido, onVoltar, onAviso, onPerguntar, onAssistente, versao }: {
     lead: LeadDoQuadro;
     etapas: EtapaDoQuadro[];
     pessoas: Pessoa[];
@@ -41,6 +41,10 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
     onVoltar: () => void;
     onAviso: (a: Aviso) => void;
     onPerguntar: () => void;
+    /** Só quando a ficha foi aberta por um lead citado na conversa com a IA. */
+    onAssistente?: () => void;
+    /** Muda quando a IA alterou algo, e a ficha relê. */
+    versao: number;
 }) {
     const [dados, setDados] = useState<Awaited<ReturnType<typeof abrirFicha>> | "erro" | null>(null);
     const [tags, setTags] = useState<Label[]>([]);
@@ -57,7 +61,8 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
         const ts = Date.now();
         const d = await abrirFicha(lead.telefone, CANAL_ATIVO).catch(() => null);
         if (!viva.current) return;
-        if (!d?.cliente) { setDados("erro"); return; }
+        // Releitura que falha não apaga a ficha que já está na tela.
+        if (!d?.cliente) { setDados((antes) => (antes && antes !== "erro" ? antes : "erro")); return; }
         receber({ cliente: d.cliente, tarefas: d.tarefas, passeios: d.passeios }, ts);
         setDados(d);
         const nome = d.cliente.nome?.toLowerCase().trim();
@@ -75,6 +80,13 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
         void carregar();
         return () => { viva.current = false; largar(); };
     }, [carregar, largar]);
+
+    const lida = useRef(versao);
+    useEffect(() => {
+        if (lida.current === versao) return;
+        lida.current = versao;
+        void carregar();
+    }, [versao, carregar]);
 
     const pronta = dados && dados !== "erro" && dados.cliente ? dados : null;
     const cliente = pronta?.cliente ?? null;
@@ -117,6 +129,7 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
         <div className="flex h-full min-h-0 flex-col bg-[#F6F1E7] text-[#171614] dark:bg-[#141c2c] dark:text-white">
             <div className="shrink-0 px-3 pt-3.5">
                 <div className="flex items-center gap-2.5">
+                    {onAssistente && <button type="button" onClick={onAssistente} aria-label="Voltar para o assistente" title="Voltar para o assistente" className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-white transition-colors hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:hover:bg-[#2d3347]", FOCO)}><ArrowLeft className="h-5 w-5" /></button>}
                     <AvatarLead telefone={lead.telefone} nome={lead.nome} fotoUrl={lead.fotoUrl} grupo={false} />
                     <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 break-words font-titulo text-[17px] font-semibold leading-[21px] tracking-[-0.01em]">{nomeDoLead(lead)}</p>
@@ -160,6 +173,7 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
                         campoEmFoco={null}
                         onFocado={() => {}}
                         modo={modo}
+                        versao={versao}
                         onFechar={() => { void ficha.gravar(); onFechar(); }}
                         onJade={() => void jade()}
                         onAniversario={async (campo, valor) => {

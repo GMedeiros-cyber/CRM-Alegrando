@@ -6,7 +6,7 @@ const s = (pergunta: string, rotulo = pergunta): Sugestao => ({ rotulo, pergunta
 
 /** Perguntas que fazem sentido em cada tela. Só entra o que ele já sabe responder. */
 export const SUGESTOES: Record<Secao, Sugestao[]> = {
-    dashboard: [s("O que fazer hoje?"), s("Quem vale recuperar agora?"), s("Ideia de post para este mês"), s("Quanto vale o quadro?")],
+    dashboard: [s("O que fazer hoje?"), s("Como estamos indo nos últimos meses?", "Como estamos indo?"), s("Quem vale recuperar agora?"), s("Ideia de post para este mês")],
     conversas: [s("Quem responder primeiro?"), s("Quem vale recuperar agora?"), s("Quais passeios temos para educação infantil?", "Passeios para educação infantil")],
     kanban: [s("Organizar meu quadro"), s("O que fazer hoje?"), s("Quem está esfriando?"), s("Quanto vale o quadro?")],
     agenda: [s("O que falta para os próximos passeios?", "O que falta nos passeios?"), s("Que dias estão livres neste mês?"), s("Quais passeios são nesta semana?", "Passeios desta semana")],
