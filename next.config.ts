@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // As regras do projeto ficam no CLAUDE.md; sem isto o `next dev` cria um AGENTS.md a cada vez que abre.
   agentRules: false,
   experimental: {
+    // O cache guardado já devolveu CSS de uma versão anterior. No que vai ao ar, montar do zero vale os segundos a mais.
+    turbopackFileSystemCacheForBuild: false,
     serverActions: {
       bodySizeLimit: "10mb",
     },
@@ -68,6 +70,8 @@ const nextConfig: NextConfig = {
  */
 const nextConfigDeTeste: NextConfig = {
   ...nextConfig,
+  // Sem cache guardado: o teste confere o código de agora, nunca o da vez passada.
+  experimental: { ...nextConfig.experimental, turbopackFileSystemCacheForDev: false },
   distDir: ".next-teste",
   typescript: { tsconfigPath: "testes/tsconfig.json" },
   devIndicators: false,

@@ -38,7 +38,7 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `ver_resumo` | Etapas com fase, limite de dias, total de leads, esperando resposta, esfriando, sem próximo passo, tarefa atrasada e soma dos passeios | |
 | `ver_numeros` | Os números do Dashboard: contatos novos por mês e a comparação com antes, tempo da primeira resposta, horário das escolas, Jade e equipe | 3, 6 ou 12 meses |
 | `ver_quadro` | Leads, do mais urgente para o menos | etapa, situação, nome ou telefone, quem atende, tag, incluir parados há mais de 90 dias, limite (até 200) |
-| `ver_lead` | Ficha inteira: contatos, escola, diretora, coordenadora, tags, tarefas, contratos com link do Word, passeios feitos, follow-up, Jade | |
+| `ver_lead` | Ficha inteira: contatos, escola, diretora, coordenadora, tags, tarefas, contratos com link do Word, o que está na agenda, passeios feitos, follow-up, Jade | |
 | `ver_conversa` | Mensagens de WhatsApp, sem os arquivos | quantas (até 100), mais antigas |
 | `ver_encerrados` | Quem saiu do funil e por quê | motivo, limite |
 | `ver_tags` | Todas as tags | |
