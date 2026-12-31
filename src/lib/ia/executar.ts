@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
+import { LEITURAS_DA_AGENDA } from "./agenda-ler";
+import { MUDANCAS_DA_AGENDA } from "./agenda-mudar";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "./conhecimento";
 import { LEITURAS_DO_DASHBOARD } from "./dashboard-ler";
 import { LEITURAS_DO_KANBAN } from "./kanban-ler";
@@ -16,7 +18,7 @@ import { banco, Recusa, type Ferramenta, type Json, type Mudanca } from "./tipos
  * texto malicioso na conversa do cliente pode no máximo gerar um pedido.
  */
 
-export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...LEITURAS_DO_DASHBOARD, ...MUDANCAS_DO_KANBAN, ...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => [f.nome, f]));
+export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...LEITURAS_DO_DASHBOARD, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DO_KANBAN, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => [f.nome, f]));
 
 /** Toda mudança leva o motivo, que a pessoa lê antes de confirmar. Fica guardado junto dos argumentos. */
 const PORQUE = { porque: z.string().trim().max(200).optional().describe("o fato que justifica, em até 12 palavras") };

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { beforeEach, test } from "node:test";
+import { LEITURAS_DA_AGENDA } from "@/lib/ia/agenda-ler";
+import { MUDANCAS_DA_AGENDA } from "@/lib/ia/agenda-mudar";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
 import { confirmar, desfazer, FERRAMENTAS, novoPedido, paraOModelo, recusarAcoes, ultimasAcoes, usar } from "@/lib/ia/executar";
 import { citaPasseio } from "@/lib/ia/passeio-do-lead";
@@ -90,14 +92,12 @@ test("conversa vem em ordem, sem link de arquivo, e continua para trás", async 
     const b = await ler<C>("ver_conversa", { lead_id: LEAD(8), quantas: 20, antes_de: a.mensagens[0].em });
     assert.ok(b.mensagens.at(-1)!.em < a.mensagens[0].em);
 });
-test("encerrados, tags, equipe e agenda", async () => {
+test("encerrados, tags e equipe", async () => {
     await mundo.mudar(LEADS, LEAD(0), { fora_do_funil_em: new Date().toISOString(), fora_do_funil_motivo: "preco", kanban_column_id: null });
     assert.equal((await ler<{ total: number }>("ver_encerrados", { motivo: "preco" })).total, 1);
     assert.equal((await ler<{ total: number }>("ver_encerrados", { motivo: "sumiu" })).total, 0);
     assert.equal((await ler<{ tags: unknown[] }>("ver_tags")).tags.length, 7);
     assert.equal((await ler<{ pessoas: { name: string }[] }>("ver_equipe")).pessoas[0].name, "Gabriel");
-    agenda.eventos = [["ev1", "Colégio Exemplo 0"], ["ev2", "Outra"]].map(([i, nome]) => ({ id: i, summary: nome, start: { date: "2027-03-13" }, end: { date: "2027-03-14" }, extendedProperties: { private: { nomeEscola: nome } } }));
-    assert.deepEqual((await ler<{ eventos: { id: string }[] }>("ver_agenda", { lead_id: LEAD(0) })).eventos.map((e) => e.id), ["ev1"]);
 });
 test("leitura que falha diz que falhou, em vez de dizer que não há nada", async () => {
     agenda.fora = true;
@@ -237,7 +237,7 @@ test("marcar, desmarcar, criar, editar e apagar tag", async () => {
     assert.ok(!(await todas()).some(([n]) => n === "ESCOLA PARTICULAR"));
 });
 
-// ------------------------------------------------- contratos, passeios, agenda
+// ------------------------------------------------- contratos e passeios
 test("criar, editar e apagar contrato", async () => {
     const todos = async () => (await mundo.tabela("contratos")).map((c) => [c.lead_id, c.destino ?? null, c.qtd_alunos ?? null, Number(c.valor_total ?? 0), c.status]);
     await ciclo("criar_contrato", { lead_id: LEAD(0), campos: { destino: "Zoológico", qtdAlunos: 40, valorTotal: 4720, dataPasseio: "2027-04-02" } }, /Destino Zoológico; Alunos 40/, todos, (f: unknown[]) => assert.deepEqual(f[1], [LEAD(0), "Zoológico", 40, 4720, "rascunho"]));
@@ -255,14 +255,6 @@ test("adicionar e apagar passeio, com o último passeio junto", async () => {
     const p = (await mundo.tabela("passeios_historico"))[0];
     await ciclo("apagar_passeio", { lead_id: LEAD(0), passeio_id: p.id }, /Aquário/, foto, (f: unknown[]) => assert.deepEqual(f, [null, []]));
     await recusa("apagar_passeio", { lead_id: LEAD(1), passeio_id: (await mundo.tabela("passeios_historico"))[0].id }, /não está no histórico/);
-});
-test("apagar_agendamento", async () => {
-    agenda.eventos = [{ id: "ev1", summary: "Colégio Exemplo 0", start: { date: "2027-03-13" }, end: { date: "2027-03-14" }, extendedProperties: { private: {} } }];
-    const a = await pedir("apagar_agendamento", { evento_id: "ev1" });
-    assert.ok(a.cuidado && a.resumo.includes("13/03/2027"));
-    assert.equal(agenda.eventos.length, 1);
-    await decide(a);
-    assert.equal(agenda.eventos.length, 0);
 });
 
 // ------------------------------------------------------- sai para o cliente
@@ -362,7 +354,7 @@ test("excluir contato e apagar conversa não existem para o assistente", () => {
 test("todas as funções têm teste, estão no mapa e no formato que o modelo recebe", () => {
     const mapa = fs.readFileSync("docs/ia-kanban.md", "utf8");
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !mapa.includes(`\`${n}\``)), [], "falta no docs/ia-kanban.md");
-    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => f.nome)); // têm o teste delas
+    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA].map((f) => f.nome)); // têm o teste delas
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !usadas.has(n) && !outras.has(n)), []);
     for (const f of paraOModelo()) {
         assert.match(f.nome, /^[a-z_]{3,40}$/);

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { getAgendamentosOuErro } from "@/lib/actions/agenda";
 import { listContratos } from "@/lib/actions/contratos";
 import { getEncerrados, getQuadro } from "@/lib/actions/kanban";
 import { getClienteByTelefone } from "@/lib/actions/leads";
@@ -179,18 +178,6 @@ export const LEITURAS_DO_KANBAN = [
         descricao: "Pessoas da equipe que podem atender um lead.",
         esquema: z.object({}),
         ler: async () => ({ pessoas: lido(await banco().from("users").select("id, name").order("name", { ascending: true }), "a equipe") }),
-    }),
-    leitura({
-        nome: "ver_agenda",
-        descricao: "Eventos da agenda do Google daqui para a frente (até 18 meses). Com lead_id, só os daquela escola.",
-        esquema: z.object({ lead_id: leadId.optional() }),
-        ler: async (a) => {
-            const nome = a.lead_id ? (await acharLead(a.lead_id)).nome?.toLowerCase().trim() : undefined;
-            if (a.lead_id && !nome) return { eventos: [] };
-            const r = await getAgendamentosOuErro();
-            if (!r.ok) return recusar("Não deu para ler a agenda do Google agora.");
-            return { eventos: r.eventos.filter((e) => !nome || e.extendedProps.nomeEscola.toLowerCase().trim() === nome).map((e) => ({ id: e.id, titulo: e.title, inicio: e.start, fim: e.end, escola: e.extendedProps.nomeEscola, destino: e.extendedProps.destino, alunos: e.extendedProps.quantidadeAlunos })) };
-        },
     }),
     leitura({
         nome: "rascunhar_resposta",

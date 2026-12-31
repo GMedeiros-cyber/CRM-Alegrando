@@ -12,7 +12,7 @@
   - TanStack Query v5 (server state — cache e sincronização de dados)
 - **Forms:** React Hook Form + Zod
 - **Drag & Drop:** @dnd-kit/core + @dnd-kit/sortable (Kanban)
-- **Calendário:** @fullcalendar/react (Agenda)
+- **Calendário:** componentes próprios em `src/components/agenda` (Agenda), com os eventos no Google Agenda
 - **Gráficos:** Recharts (Dashboard)
 
 ### Backend & Database

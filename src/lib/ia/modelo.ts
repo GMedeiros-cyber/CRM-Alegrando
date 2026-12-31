@@ -20,7 +20,7 @@ const MAXIMO_POR_FUNCAO = 110_000;
 
 const PASSOS: Record<string, string> = {
     ver_resumo: "Olhando o quadro", ver_numeros: "Olhando os números", ver_quadro: "Olhando os leads", ver_lead: "Lendo a ficha", ver_conversa: "Lendo as conversas", ver_encerrados: "Olhando os encerrados",
-    ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", rascunhar_resposta: "Escrevendo o texto",
+    ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", ver_dias_livres: "Procurando dias livres", rascunhar_resposta: "Escrevendo o texto",
     consultar_conhecimento: "Consultando o que eu sei", ver_passeios: "Olhando o catálogo", ver_como_a_equipe_responde: "Vendo como a equipe responde",
 };
 
@@ -142,6 +142,8 @@ export async function* conversar({ falas, lead, secao, pedidoId, pedidosAntigos,
                     yield { tipo: "rascunho", ...(r.dados as Rascunho).rascunho };
                     saida = { ok: true, situacao: "o texto já está na tela para a pessoa revisar" };
                 }
+                // A tela da Agenda marca no calendário os mesmos dias que ele leu.
+                if (r.ok && "dados" in r && p.name === "ver_dias_livres") yield { tipo: "dias", dias: (r.dados as { dias: string[] }).dias };
                 const texto = JSON.stringify(saida);
                 input.push({ type: "function_call_output", call_id: p.call_id, output: texto.length > MAXIMO_POR_FUNCAO ? JSON.stringify({ ok: false, error: "Veio coisa demais. Use os filtros ou um limite menor." }) : texto });
             }

@@ -94,7 +94,7 @@ const diaDoEvento = (inicio: string) => (inicio.length === 10 ? inicio : diaEmSa
 /** Eventos de hoje em diante, com o lead dono: pelo vínculo do evento ou, sem ele, pelo nome da escola. */
 export function proximosPasseios(eventos: AgendamentoEvent[], leads: LeadDoQuadro[], hoje: string): Passeio[] {
     const porNome = new Map(leads.filter((l) => l.nome).map((l) => [igual(l.nome), l]));
-    return eventos.map((e) => {
+    return eventos.filter((e) => e.extendedProps.tipo !== "compromisso").map((e) => {
         const x = e.extendedProps, dia = diaDoEvento(e.start), titulo = x.destino || e.title, escola = x.nomeEscola && igual(x.nomeEscola) !== igual(titulo) ? x.nomeEscola : null;
         return {
             id: x.googleEventId || e.id, dia, titulo, escola, alunos: x.quantidadeAlunos || null,

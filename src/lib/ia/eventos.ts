@@ -7,6 +7,8 @@ export type EventoDaIa =
     | { tipo: "texto"; texto: string }
     | { tipo: "acao"; acao: Acao }
     | ({ tipo: "rascunho" } & Rascunho["rascunho"])
+    /** Dias livres, para a Agenda marcar no calendário. */
+    | { tipo: "dias"; dias: string[] }
     /** Onde a conversa ficou guardada. `null` = respondeu, mas não deu para guardar. */
     | { tipo: "conversa"; id: string | null }
     | { tipo: "erro"; texto: string }

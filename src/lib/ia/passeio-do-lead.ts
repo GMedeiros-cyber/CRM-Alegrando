@@ -1,3 +1,4 @@
+import { nomeDoPasseio } from "@/lib/agenda";
 import { listContratos } from "@/lib/actions/contratos";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { semAcento } from "@/lib/quadro";
@@ -9,8 +10,7 @@ import { banco, lido, recusar, type LinhaLead } from "./tipos";
  * um rascunho com os do Neo Geo. Aqui se confere se o passeio é mesmo dela.
  */
 
-/** "Neo Geo — Escolas Públicas" → "Neo Geo": a ficha muda por público, o passeio é o mesmo. */
-export const nomeDoPasseio = (titulo: string) => titulo.split(/\s+[—–-]\s+/)[0].trim();
+export { nomeDoPasseio };
 const junto = (t: string) => semAcento(t).replace(/[^a-z0-9]/g, "");
 /** Começo de nome que aparece em qualquer conversa não prova qual é o passeio. */
 const COMUNS = new Set(["fazenda", "cidade", "parque", "jardim", "museu", "teatro", "teatros", "brinquedos", "fabrica"]);

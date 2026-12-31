@@ -57,6 +57,7 @@ test("próximos passeios: ordem, dia em São Paulo e o lead pelo vínculo ou pel
         evento("inteiro", "2027-01-02", "Reunião", {}),
         evento("vinculo", "2026-12-31", "Zoo", { leadId: "551191", nomeEscola: "Outro nome" }),
         evento("ontem", "2026-12-30", "Passou"),
+        evento("compromisso", "2027-01-03", "Visita ao sítio", { tipo: "compromisso" }),
     ], leads, HOJE);
     assert.deepEqual(p.map((x) => [x.id, x.dia, x.titulo, x.escola, x.faltam, x.lead?.id ?? null]), [
         ["vinculo", "2026-12-31", "Zoo", "Outro nome", 0, "l2"],

@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
 import { Check, List, Plus, Search, X, Kanban as IconeQuadro } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMidia } from "@/hooks/useMidia";
 import { FOCO } from "@/components/ui/janela";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Area, embaixo } from "@/components/ui/soltar";
 import { Escolha } from "@/components/conversas/ficha/escolha";
 import type { Aviso as AvisoDaFicha } from "@/components/conversas/ficha/partes";
 import { Aviso } from "@/components/ui/aviso";
@@ -34,23 +35,6 @@ type Janela = { tipo: "passo" | "mover" | "encerrar" | "perdeu"; leadId: string 
 const TODOS = "todos";
 const VAZIO: LeadDoQuadro[] = [];
 const FILTROS: FiltroDoQuadro[] = ["espera", "esfriando", "sem-passo", "atrasada"];
-
-/**
- * Quem está embaixo do ponteiro, medido na hora. As medidas que o dnd-kit
- * guarda ficam velhas quando a etapa vazia alarga e empurra as vizinhas.
- */
-const embaixo: CollisionDetection = ({ pointerCoordinates: p, droppableContainers }) => {
-    if (!p) return [];
-    const alvo = document.elementsFromPoint(p.x, p.y).map((e) => e.closest<HTMLElement>("[data-solta]")).find(Boolean)?.dataset.solta;
-    const c = droppableContainers.find((d) => d.id === alvo);
-    return c ? [{ id: c.id, data: { droppableContainer: c, value: 1 } }] : [];
-};
-
-/** O dnd-kit só aceita soltar em área registrada; a posição quem dá é `embaixo`. */
-function Area({ id }: { id: string }) {
-    const { setNodeRef } = useDroppable({ id });
-    return <span ref={setNodeRef} hidden />;
-}
 
 export function Quadro() {
     const raiz = useRef<HTMLDivElement>(null);

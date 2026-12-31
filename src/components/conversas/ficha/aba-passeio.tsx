@@ -41,7 +41,7 @@ export function AbaPasseio({ cliente, etiquetas, ficha, carregandoAgenda, versao
             {definicaoDoLead(etiquetas).contratos && <Contratos leadId={cliente.id} nome={nome} versao={versao} onAviso={onAviso} />}
             <Followup ficha={ficha} nome={nome} />
             <Fotos ficha={ficha} nome={nome} semNome={!ficha.form.nome.trim()} />
-            <Agenda ficha={ficha} carregando={carregandoAgenda} />
+            <Agenda ficha={ficha} carregando={carregandoAgenda} telefone={cliente.telefone} />
             <Anteriores ficha={ficha} />
         </>
     );
@@ -252,10 +252,10 @@ function Fotos({ ficha, nome, semNome }: { ficha: Ficha; nome: string; semNome: 
     );
 }
 
-function Agenda({ ficha, carregando }: { ficha: Ficha; carregando: boolean }) {
+function Agenda({ ficha, carregando, telefone }: { ficha: Ficha; carregando: boolean; telefone: string }) {
     const [apagando, setApagando] = useState<string | null>(null);
     return (
-        <Bloco titulo="Agenda" acao={<Link href="/agenda" aria-label="Abrir a Agenda para marcar" title="Marcar na Agenda" className={ICONE}><Plus className="h-4 w-4" /></Link>}>
+        <Bloco titulo="Agenda" acao={<Link href={`/agenda?agendar=${encodeURIComponent(telefone)}`} aria-label="Marcar na Agenda" title="Marcar na Agenda" className={ICONE}><Plus className="h-4 w-4" /></Link>}>
             {carregando ? (
                 <p className={TEXTO_MUDO} role="status">Buscando no Google Agenda…</p>
             ) : ficha.agenda.length === 0 ? (

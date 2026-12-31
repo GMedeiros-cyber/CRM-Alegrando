@@ -81,6 +81,11 @@ const nextConfigDeTeste: NextConfig = {
   },
 };
 
+/** `next dev` sem a chave do Google: a Agenda usa um arquivo do computador, com exemplos. Nunca vale no `next build`. */
+const nextConfigSemGoogle: NextConfig = { ...nextConfig, turbopack: { resolveAlias: { googleapis: "./testes/google-local.ts" } } };
+
 export default function config(phase: string): NextConfig {
-  return phase === PHASE_DEVELOPMENT_SERVER && process.env.CRM_TESTE === "1" ? nextConfigDeTeste : nextConfig;
+  if (phase !== PHASE_DEVELOPMENT_SERVER) return nextConfig;
+  if (process.env.CRM_TESTE === "1") return nextConfigDeTeste;
+  return process.env.GOOGLE_REFRESH_TOKEN ? nextConfig : nextConfigSemGoogle;
 }

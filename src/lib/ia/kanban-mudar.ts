@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { deleteAgendamento, getAgendamentosOuErro } from "@/lib/actions/agenda";
 import { createContrato, deleteContrato, updateContrato, type CamposContrato } from "@/lib/actions/contratos";
 import { addLeadTask, apagarEtapa, definirAtendente, deleteLeadTask, moverLead, mudarPrazo, reordenarEtapas, salvarEtapa, tirarDoFunil, toggleLeadTask } from "@/lib/actions/kanban";
 import { assignLabel, createLabel, deleteLabel, removeLabel, updateLabel } from "@/lib/actions/labels";
@@ -405,7 +404,7 @@ export const MUDANCAS_DO_KANBAN = [
         fazer: async (a) => feito(await deleteContrato(a.contrato_id), "O contrato não foi apagado."),
     }),
 
-    // ============================================================ passeios e agenda
+    // ============================================================ passeios
     mudanca({
         nome: "adicionar_passeio",
         descricao: "Registra um passeio JÁ FEITO no histórico do lead. O mais recente passa a contar para o follow-up.",
@@ -429,20 +428,6 @@ export const MUDANCAS_DO_KANBAN = [
         propor: (_a, v) => (v.estado ? { resumo: `Tirar do histórico: ${v.estado.destino}, ${br(v.estado.data)}` } : recusar("Este passeio não está no histórico do lead.")),
         fazer: async (a) => { const l = await acharLead(a.lead_id); feito(await deletePasseioHistorico(a.passeio_id, l.telefone), "O passeio não foi apagado."); },
         desfazer: async (_a, antes) => { if (!antes || !(await addPasseioHistorico(antes.telefone, antes.destino, antes.data))) recusar("Não deu para desfazer."); },
-    }),
-    mudanca({
-        nome: "apagar_agendamento",
-        descricao: "Apaga um evento da agenda do Google.",
-        esquema: z.object({ evento_id: z.string().min(1).max(300) }),
-        cuidado: true,
-        ver: async (a) => {
-            const r = await getAgendamentosOuErro();
-            if (!r.ok) return recusar("Não deu para ler a agenda do Google agora.");
-            const e = r.eventos.find((x) => x.id === a.evento_id);
-            return { alvo: e?.title ?? "", estado: e ? { titulo: e.title, inicio: e.start } : null };
-        },
-        propor: (_a, v) => (v.estado ? { resumo: `Apagar da agenda: ${br(v.estado.inicio)}`, aviso: SEM_VOLTA } : recusar("Este evento não está na agenda.")),
-        fazer: async (a) => { await deleteAgendamento(a.evento_id); },
     }),
 
     // ============================================================ sai no WhatsApp do cliente

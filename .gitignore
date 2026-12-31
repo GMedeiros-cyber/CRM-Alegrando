@@ -53,6 +53,9 @@ log.txt
 commits.txt
 history.json
 
+# agenda de teste do computador (testes/google-local.ts)
+.agenda-local.json
+
 # config local com chaves de API — nunca commitar
 .mcp.json
 

@@ -20,6 +20,9 @@ import { useAssistente, type LeadDaPergunta, type Rascunho } from "./use-assiste
  * reler os dados, abrir um lead citado, receber um rascunho.
  */
 export const VOLTAR_PARA_A_FICHA = "Voltar para a ficha";
+export const VOLTAR_PARA_A_AGENDA = "Voltar para a agenda";
+/** Estas abrem por cima da tela e já a escureceram: dois véus deixariam tudo preto. */
+const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA];
 type Tela = {
     /** Lead que está na frente da pessoa. A pergunta sai sobre ele. */
     lead?: LeadDaPergunta | null;
@@ -33,6 +36,8 @@ type Tela = {
     onTelefone?: (telefone: string) => void;
     /** `true` se a tela ficou com o texto. */
     onRascunho?: (r: Rascunho) => boolean;
+    /** Dias que a resposta citou. Só a Agenda tem onde marcar. */
+    onDias?: (dias: string[]) => void;
 };
 export type Abertura = { lead?: LeadDaPergunta | null; sugestao?: Sugestao };
 type Valor = { aberta: boolean; secao: Secao | undefined; abrir: (o?: Abertura) => void; /** `false`: o foco vai para outro lugar, como a ficha que abriu. */ fechar: (devolveFoco?: boolean) => void; sugeridos: ReadonlySet<string>; registrar: (t: Tela) => () => void; trocarLead: (l: LeadDaPergunta | null) => void; setVolta: (rotulo: string | null) => void };
@@ -52,6 +57,7 @@ export function useTelaDoAssistente(tela: Tela) {
         ...(atual.current.onLead && { onLead: (id: string) => atual.current.onLead?.(id) }),
         ...(atual.current.onTelefone && { onTelefone: (t: string) => atual.current.onTelefone?.(t) }),
         onRascunho: (r) => atual.current.onRascunho?.(r) ?? false,
+        onDias: (d) => atual.current.onDias?.(d),
     }), [registrar]);
     const chave = tela.lead ? `${tela.lead.id ?? ""}|${tela.lead.telefone ?? ""}|${tela.lead.nome}` : "";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- o objeto nasce a cada desenho; o que importa é o lead
@@ -82,6 +88,7 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
     const uso = useAssistente({
         secao,
         onMudou: useCallback(() => tela.current.onMudou?.(), []),
+        onDias: useCallback((d: string[]) => tela.current.onDias?.(d), []),
         onFeito: useCallback((texto: string, desfazer?: () => void) => setAviso({ tipo: "certo", texto, desfazer: desfazer && (() => { setAviso(null); desfazer(); }) }), []),
     });
     const { setLead } = uso;
@@ -158,8 +165,7 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
                 <aside aria-label="Assistente" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) fechar(); }} className="fixed inset-y-3.5 right-3.5 z-40 w-[396px] overflow-hidden rounded-[28px] animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none dark:ring-1 dark:ring-[#3d4a60]">{painel}</aside>
             )}
             <Sheet open={aberta && !larga} onOpenChange={(v) => { if (!v) fechar(); }}>
-                {/* A ficha embaixo já escureceu a tela: dois véus deixariam tudo preto. */}
-                <SheetContent side={celular ? "bottom" : "right"} overlayClassName={volta === VOLTAR_PARA_A_FICHA ? "bg-transparent" : undefined} showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(e) => e.preventDefault()} className={cn("gap-0 overflow-hidden border-0 bg-[#171614] p-0 dark:bg-[#0c1220]", celular ? "h-[calc(100dvh-48px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]")}>
+                <SheetContent side={celular ? "bottom" : "right"} overlayClassName={JA_ESCURECEU.includes(volta) ? "bg-transparent" : undefined} showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(e) => e.preventDefault()} className={cn("gap-0 overflow-hidden border-0 bg-[#171614] p-0 dark:bg-[#0c1220]", celular ? "h-[calc(100dvh-48px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]")}>
                     <SheetTitle className="sr-only">Assistente</SheetTitle>
                     {painel}
                 </SheetContent>

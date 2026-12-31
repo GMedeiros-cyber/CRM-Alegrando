@@ -43,7 +43,8 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `ver_encerrados` | Quem saiu do funil e por quê | motivo, limite |
 | `ver_tags` | Todas as tags | |
 | `ver_equipe` | Quem pode atender | |
-| `ver_agenda` | Agenda do Google, até 18 meses à frente | só de um lead |
+| `ver_agenda` | Passeios e compromissos, o que falta em cada um e os contratos com data fora da agenda | período, só de um lead |
+| `ver_dias_livres` | Dias de aula sem passeio e sem feriado. Na Agenda, ficam marcados no calendário | período de até 3 meses |
 | `rascunhar_resposta` | Mostra um texto para responder o cliente. Não envia: o botão leva para a caixa de Conversas | |
 
 ## Mudar (27)
@@ -103,7 +104,9 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `apagar_contrato` | Apaga | `contratos` | não | sim |
 | `adicionar_passeio` | Registra passeio já feito e atualiza o último passeio | `passeios_historico`, `Clientes _WhatsApp` | sim | |
 | `apagar_passeio` | Tira do histórico | `passeios_historico`, `Clientes _WhatsApp` | sim | |
-| `apagar_agendamento` | Apaga da agenda | Google Agenda | não | sim |
+| `agendar` | Põe passeio ou compromisso na agenda, sem avisar a escola | Google Agenda | sim | |
+| `mudar_agendamento` | Muda dia, horário, nome, alunos, observação ou a escola | Google Agenda | sim | |
+| `apagar_agendamento` | Apaga da agenda | Google Agenda | sim | sim |
 
 ### Sai no WhatsApp do cliente
 
@@ -154,7 +157,7 @@ A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiai
 
 ## Próximas seções
 
-O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos e Configurações.
+O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Tarefas da equipe, E-mails, Modelos e Configurações.
 
 ## O modelo
 

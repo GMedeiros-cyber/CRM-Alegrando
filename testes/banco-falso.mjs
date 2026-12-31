@@ -339,6 +339,9 @@ function rest(q, r, url, corpo) {
         }
         r.statusCode = 201;
     } else {
+        // Coluna que a migration ainda não criou: `sumir` com o nome dela.
+        const falta = (p.get("select") ?? "").split(",").find((c) => regras.sumir.includes(c.trim()));
+        if (falta) return erro(r, 400, "42703", `column ${falta} does not exist`);
         linhas = filtrar(T[nome], p);
         if (q.method === "PATCH") linhas.forEach((l) => { const antes = { ...l }; Object.assign(l, comoGuarda(nome, json)); GATILHO[nome]?.(l, antes); avisar("UPDATE", nome, l); });
         if (q.method === "DELETE") apagar(nome, linhas);
