@@ -29,6 +29,10 @@ test("procura no catálogo, nas respostas e no método, e diz de onde veio", asy
     assert.match((await ler<Achados>("consultar_conhecimento", { pergunta: "chave pix", onde: ["resposta"] })).achados[0].texto, /Pix/);
     const m = await ler<Achados>("consultar_conhecimento", { pergunta: "acharam caro", onde: ["metodo"], quantos: 2 });
     assert.equal(m.achados.length, 2);
+    // Filtro no tipo errado não esconde a resposta: ela vem depois dos tipos pedidos.
+    const errado = await ler<Achados>("consultar_conhecimento", { pergunta: "passeio com animais e horta para infantil", onde: ["resposta"] });
+    assert.ok(errado.achados.some((x) => x.titulo === "Fazendinha"));
+    assert.equal(new Set(errado.achados.map((x) => x.id)).size, errado.achados.length, "sem repetir");
     assert.match((await ler<Achados>("consultar_conhecimento", { pergunta: "xyzabc" })).aviso!, /não sabe/);
 });
 test("resposta rápida desligada não é usada", async () => {

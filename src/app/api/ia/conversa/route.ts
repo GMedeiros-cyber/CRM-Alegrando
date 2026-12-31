@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     const anotar = (e: EventoDaIa) => {
         if (e.tipo === "texto") resposta.texto += e.texto;
         else if (e.tipo === "acao") resposta.pedidoId = pedidoId;
-        else if (e.tipo === "rascunho") resposta.rascunhos.push({ leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto });
+        else if (e.tipo === "rascunho") resposta.rascunhos.push({ leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto, aviso: e.aviso });
         else if (e.tipo === "erro") resposta.erro = e.texto;
     };
     const linha = (e: EventoDaIa) => texto.encode(`${JSON.stringify(e)}\n`);

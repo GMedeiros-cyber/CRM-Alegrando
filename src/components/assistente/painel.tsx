@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, ArrowUp, BookOpen, Check, Copy, History, Plus, Sparkles, Square, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, ArrowUp, BookOpen, Check, Copy, History, Plus, Sparkles, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FOCO } from "@/components/ui/janela";
 import type { Secao } from "@/lib/ia/eventos";
@@ -135,6 +135,7 @@ function CartaoDoRascunho({ rascunho: r, aqui, onLevar }: { rascunho: Rascunho; 
         <section aria-label={`Rascunho para ${r.nome}`} className="rounded-[22px] bg-[#26231F] p-3.5 dark:bg-[#1e2536]">
             <p className="text-[12.5px] font-semibold text-[#C9C1B3]">Rascunho para {r.nome}</p>
             <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-[21px]">{r.texto}</p>
+            {r.aviso && <p className="mt-2 flex gap-1.5 text-[13px] font-semibold leading-[18px] text-[#F6D089]"><AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />{r.aviso}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" onClick={() => { if (!onLevar(r)) void copiar(); }} className={cn(BOTAO_IA, PRINCIPAL)}>{aqui ? "Usar na conversa" : "Levar para a conversa"}</button>
                 <button type="button" onClick={() => void copiar()} className={cn(BOTAO_IA, NEUTRO)}>{copiado ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copiado === null ? "Copiar" : copiado ? "Copiado" : "Não deu para copiar"}</button>

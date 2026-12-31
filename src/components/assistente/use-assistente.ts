@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { abrirConversaDaIa, confirmarAcoesDaIa, desfazerAcaoDaIa, recusarAcoesDaIa } from "@/lib/actions/ia";
 import type { Acao, EventoDaIa, FalaDaConversa, Secao } from "@/lib/ia/eventos";
 
-export type Rascunho = { leadId: string; telefone: string; nome: string; texto: string };
+export type Rascunho = { leadId: string; telefone: string; nome: string; texto: string; aviso?: string };
 export type Fala =
     | { id: number; de: "pessoa"; texto: string }
     | { id: number; de: "assistente"; texto: string; acoes: Acao[]; rascunhos: Rascunho[]; passo: string | null; erro: string | null };
@@ -59,7 +59,7 @@ export function useAssistente({ secao, onMudou, onFeito }: {
                 case "passo": return { passo: e.texto };
                 case "conversa": return {};
                 case "acao": return { acoes: [...r.acoes, e.acao] };
-                case "rascunho": return { rascunhos: [...r.rascunhos, { leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto }] };
+                case "rascunho": return { rascunhos: [...r.rascunhos, { leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto, aviso: e.aviso }] };
                 case "erro": return { erro: e.texto, passo: null };
                 case "fim": return { passo: null };
             }

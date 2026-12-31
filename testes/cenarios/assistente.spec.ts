@@ -75,7 +75,7 @@ test("faísca do cartão: pergunta sobre o lead e leva o rascunho para a convers
     await a.quadro();
     await a.cartao(9).getByRole("button", { name: "Perguntar ao assistente sobre Colégio Exemplo 9" }).click();
     await expect(a.painel.getByText("O que você quer saber sobre Colégio Exemplo 9?")).toBeVisible();
-    await mundo.roteiro({ funcoes: [["ver_conversa", { lead_id: LEAD(9) }]] }, { funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), texto: "Oi, Bia! Fechado para 82 alunos.\nMando o contrato hoje." }]] }, { texto: "Deixei um rascunho." });
+    await mundo.roteiro({ funcoes: [["ver_conversa", { lead_id: LEAD(9) }]] }, { funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), passeio: null, texto: "Oi, Bia! Fechado para 82 alunos.\nMando o contrato hoje." }]] }, { texto: "Deixei um rascunho." });
     await a.botao("Escrever uma resposta").click();
     await expect(a.painel.getByRole("region", { name: "Rascunho para Colégio Exemplo 9" })).toContainText("Fechado para 82 alunos");
     expect(JSON.stringify((await mundo.pedidosDaIa())[0].input)).toContain(LEAD(9));
@@ -89,6 +89,30 @@ test("faísca do cartão: pergunta sobre o lead e leva o rascunho para a convers
     await page.reload();
     await expect(page.getByRole("log")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Mensagem", exact: true })).toHaveValue("");
+});
+
+test("rascunho com dado de outro passeio não aparece; com o nome dele, avisa", async ({ page }) => {
+    const a = new Assistente(page), geo = "Neo Geo — Escolas Públicas";
+    await a.quadro();
+    await a.cartao(9).getByRole("button", { name: "Perguntar ao assistente sobre Colégio Exemplo 9" }).click();
+    await mundo.roteiro(
+        { funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), passeio: geo, texto: "Os monitores do parque recebem a turma." }]] },
+        { funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), passeio: geo, texto: "No Neo Geo, os monitores recebem a turma. É esse o passeio?" }]] },
+        { texto: "Deixei um rascunho." },
+    );
+    await a.botao("Escrever uma resposta").click();
+    const cartao = a.painel.getByRole("region", { name: "Rascunho para Colégio Exemplo 9" });
+    await expect(cartao).toHaveCount(1);
+    await expect(cartao).toContainText("É esse o passeio?");
+    await expect(cartao).toContainText("Usa dados de Neo Geo, que não está na ficha nem na conversa.");
+    // O modelo soube por que o primeiro não valeu.
+    expect(JSON.stringify((await mundo.pedidosDaIa()).at(-1)!.input)).toContain("Nem a ficha nem a conversa dizem");
+    // Reaberto pelo histórico, o aviso continua.
+    await expect(a.botao("Parar a resposta")).toHaveCount(0);
+    await a.botao("Nova conversa").click();
+    await a.botao("Histórico").click();
+    await a.painel.getByRole("region", { name: "Hoje" }).getByRole("button", { name: /^Escrever uma resposta/ }).click();
+    await expect(cartao).toContainText("que não está na ficha nem na conversa");
 });
 
 test("envio ao cliente: um por vez, com o texto inteiro, e só no clique", async ({ page }) => {
@@ -297,7 +321,7 @@ test("em Conversas: fala do lead aberto, a ficha dá lugar e o texto entra na ca
     await a.chamar.click();
     await expect(a.painel.getByText("O que você quer saber sobre Colégio Exemplo 9?")).toBeVisible();
     await expect(ficha).toHaveAttribute("inert", "");
-    await mundo.roteiro({ funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), texto: "Mando o roteiro hoje." }]] }, { texto: "Pronto." });
+    await mundo.roteiro({ funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), passeio: null, texto: "Mando o roteiro hoje." }]] }, { texto: "Pronto." });
     await a.botao("Escrever uma resposta").click();
     await a.botao("Usar na conversa").click();
     await expect(caixa).toHaveValue("Oi, Bia!\n\nMando o roteiro hoje.");
@@ -441,7 +465,7 @@ for (const [w, h] of [[320, 640], [375, 812], [768, 1024], [1024, 768], [1440, 9
         await semRolagemLateral(page);
         const foto = (n: string) => page.screenshot({ path: `testes/resultado/telas/assistente-${n}-${w}-${tema}.png` });
         await foto("vazio");
-        await mundo.roteiro({ funcoes: [mover(0), ["ligar_jade", { lead_id: LEAD(0), ligada: true, porque: "a pessoa pediu" }], ["mover_lead", { lead_id: LEAD(1), etapa_id: ETAPA(3), porque: "contrato assinado e lista completa" }], ["rascunhar_resposta", { lead_id: LEAD(9), texto: "Oi, Bia! Tudo certo para 82 alunos no dia 13/03. Posso mandar o contrato hoje?" }]] }, { texto: `Encontrei **2 leads** que podem avançar. O mais urgente é [Centro Educacional Professora Maria Aparecida de Souza Albuquerque](lead:${LEAD(1)}).\n- Um item curto\n- https://alegrando.com.br/um-endereco-bem-comprido-para-testar-a-quebra-de-linha-no-celular` });
+        await mundo.roteiro({ funcoes: [mover(0), ["ligar_jade", { lead_id: LEAD(0), ligada: true, porque: "a pessoa pediu" }], ["mover_lead", { lead_id: LEAD(1), etapa_id: ETAPA(3), porque: "contrato assinado e lista completa" }], ["rascunhar_resposta", { lead_id: LEAD(9), passeio: null, texto: "Oi, Bia! Tudo certo para 82 alunos no dia 13/03. Posso mandar o contrato hoje?" }]] }, { texto: `Encontrei **2 leads** que podem avançar. O mais urgente é [Centro Educacional Professora Maria Aparecida de Souza Albuquerque](lead:${LEAD(1)}).\n- Um item curto\n- https://alegrando.com.br/um-endereco-bem-comprido-para-testar-a-quebra-de-linha-no-celular` });
         await a.perguntar("Organizar");
         await expect(a.botao("Aplicar 2 mudanças")).toBeEnabled();
         await semRolagemLateral(page);

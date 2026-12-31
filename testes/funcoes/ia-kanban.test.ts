@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { beforeEach, test } from "node:test";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
 import { confirmar, desfazer, FERRAMENTAS, novoPedido, paraOModelo, recusarAcoes, ultimasAcoes, usar } from "@/lib/ia/executar";
+import { citaPasseio } from "@/lib/ia/passeio-do-lead";
 import { mundo, TEL } from "../base";
 import { ciclo, decide, ler, pedir, recusa, usadas } from "./ajuda";
 import { agenda, sessao } from "./falsos";
@@ -108,9 +109,32 @@ test("leitura que falha diz que falhou, em vez de dizer que não há nada", asyn
 });
 
 test("rascunho volta para a tela e não envia nada", async () => {
-    const r = await ler<{ rascunho: { telefone: string; texto: string } }>("rascunhar_resposta", { lead_id: LEAD(0), texto: "Oi!" });
+    const r = await ler<{ rascunho: { telefone: string; texto: string } }>("rascunhar_resposta", { lead_id: LEAD(0), passeio: null, texto: "Oi!" });
     assert.deepEqual([r.rascunho.telefone, r.rascunho.texto], [TEL(0), "Oi!"]);
     assert.equal((await mundo.whatsapp()).length, 0);
+});
+test("rascunho não usa dado de um passeio que não é do cliente", async () => {
+    type R = { rascunho: { aviso?: string } };
+    const geo = "Neo Geo — Escolas Públicas", monitores = "Os monitores do parque recebem a turma.";
+    const rascunho = (extra: Record<string, unknown>) => ({ lead_id: LEAD(0), passeio: geo, texto: monitores, ...extra });
+    await recusa("rascunhar_resposta", rascunho({}), /Nem a ficha nem a conversa.*Neo Geo\./);
+    await recusa("rascunhar_resposta", { lead_id: LEAD(0), texto: "Oi!" }, /./);
+    // Oferecer com o nome pode, e a pessoa é avisada.
+    assert.match((await ler<R>("rascunhar_resposta", rascunho({ texto: "No Neo Geo, os monitores recebem a turma." }))).rascunho.aviso!, /Neo Geo.*Confira/);
+    // Citado na conversa do jeito que as pessoas escrevem, ou no contrato: é o dele.
+    await mundo.inserir("messages", { telefone: TEL(0), canal: "alegrando", sender_type: "cliente", content: "Queremos o NeoGeo em abril", created_at: new Date().toISOString() });
+    assert.equal((await ler<R>("rascunhar_resposta", rascunho({}))).rascunho.aviso, undefined);
+    await recusa("rascunhar_resposta", rascunho({ passeio: "Zoológico de São Paulo" }), /Zoológico de São Paulo/);
+    await mundo.inserir("contratos", { lead_id: LEAD(0), destino: "Zoologico SP", status: "rascunho" });
+    assert.equal((await ler<R>("rascunhar_resposta", rascunho({ passeio: "Zoológico de São Paulo" }))).rascunho.aviso, undefined);
+    // Sem conseguir ler a conversa, não afirma nada.
+    await mundo.regras({ quebrar: ["messages"] });
+    await recusa("rascunhar_resposta", rascunho({}), /Não deu para ler a conversa/);
+});
+test("nome comum não prova qual é o passeio", () => {
+    assert.ok(!citaPasseio("Vamos a uma fazenda ou parque", "Fazenda do Café"));
+    assert.ok(citaPasseio("quanto fica a fazenda do cafe?", "Fazenda do Café — Mini Fazendinha"));
+    assert.ok(!citaPasseio("Pode ser", "Pet Zoo"));
 });
 test("o motivo acompanha a mudança até o registro", async () => {
     const a = await pedir("mover_lead", { lead_id: LEAD(0), etapa_id: ETAPA(2), porque: "a direção aprovou" });

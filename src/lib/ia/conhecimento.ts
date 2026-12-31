@@ -63,9 +63,14 @@ async function porEmDia(): Promise<void> {
 }
 
 export type Trecho = { id: string; tipo: TipoDeConhecimento; titulo: string; conteudo: string; criado_por_nome: string | null };
-export async function buscarConhecimento(texto: string, tipos?: TipoDeConhecimento[], quantos = 5): Promise<Trecho[]> {
+/** Com `folga`, os melhores de qualquer tipo entram junto, depois dos tipos pedidos. */
+export async function buscarConhecimento(texto: string, tipos?: TipoDeConhecimento[], quantos = 5, folga = 0): Promise<Trecho[]> {
     const [v] = await Promise.all([significados([texto]), porEmDia()]);
-    return lido(await banco().rpc("ia_buscar_conhecimento", { p_texto: texto, p_embedding: v ? JSON.stringify(v[0]) : null, p_tipos: tipos?.length ? tipos : null, p_quantos: quantos }), "o que eu sei da Alegrando") as Trecho[];
+    const procurar = async (p_tipos: TipoDeConhecimento[] | null, p_quantos: number) =>
+        lido(await banco().rpc("ia_buscar_conhecimento", { p_texto: texto, p_embedding: v ? JSON.stringify(v[0]) : null, p_tipos, p_quantos }), "o que eu sei da Alegrando") as Trecho[];
+    if (!tipos?.length) return procurar(null, quantos);
+    const [pedidos, gerais] = await Promise.all([procurar(tipos, quantos), folga ? procurar(null, folga) : []]);
+    return [...pedidos, ...gerais.filter((g) => !pedidos.some((p) => p.id === g.id))];
 }
 
 /** Telefone, documento e e-mail de outro cliente não ajudam em nada no exemplo. */
@@ -95,12 +100,13 @@ export const LEITURAS_DO_CONHECIMENTO = [
         descricao: "Procura no que você sabe da Alegrando: catálogo de passeios (roteiro, idade, mínimo de alunos, o que inclui, valores), respostas rápidas, materiais, regras que a equipe ensinou e o método de vendas e marketing. Use antes de afirmar qualquer coisa sobre passeio, regra ou prática da empresa.",
         esquema: z.object({
             pergunta: z.string().trim().min(3).max(300).describe("o assunto em palavras simples, como: passeio com animais para educação infantil"),
-            onde: z.array(z.enum(TIPOS)).max(5).optional().describe("passeio = catálogo; resposta = respostas rápidas; material = arquivos enviados; metodo = vendas e marketing; aprendido = regras da equipe. Sem isto, procura em tudo"),
+            onde: z.array(z.enum(TIPOS)).max(5).optional().describe("passeio = catálogo; resposta = respostas rápidas; material = arquivos enviados; metodo = vendas e marketing; aprendido = regras da equipe. Só dá prioridade: na dúvida, não mande"),
             quantos: z.number().int().min(1).max(12).optional().describe("padrão 5"),
         }),
         ler: async (a) => {
-            const t = await buscarConhecimento(a.pergunta, a.onde, a.quantos);
-            return { achados: t.map((x) => ({ id: x.id, de_onde: DE_ONDE[x.tipo], titulo: x.titulo, texto: x.conteudo, ...(x.criado_por_nome ? { quem_ensinou: x.criado_por_nome } : {}) })), ...(t.length ? {} : { aviso: "Nada sobre isso. Diga que não sabe e pergunte à pessoa." }) };
+            // O modelo de verdade filtrou pelo tipo errado e respondeu "não sei" com a resposta no banco.
+            const t = await buscarConhecimento(a.pergunta, a.onde, a.quantos, 3);
+            return { achados: t.map((x) => ({ id: x.id, de_onde: DE_ONDE[x.tipo], titulo: x.titulo, texto: x.conteudo, ...(x.criado_por_nome ? { quem_ensinou: x.criado_por_nome } : {}) })), ...(t.some((x) => x.tipo === "passeio") ? { aviso: "Ficha de passeio só vale para quem vai naquele passeio. Se nem a ficha nem a conversa do lead dizem qual é o dele, não use estes dados com ele: pergunte." } : {}), ...(t.length ? {} : { aviso: "Nada com estas palavras. Tente uma vez com outras, sem o filtro. Se continuar vazio, diga que não sabe e pergunte à pessoa." }) };
         },
     }),
     leitura({

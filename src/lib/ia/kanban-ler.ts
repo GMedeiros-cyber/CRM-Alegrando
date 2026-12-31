@@ -7,6 +7,7 @@ import { CANAL_ATIVO } from "@/lib/canal";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { textoDaPrevia } from "@/lib/previa-conversa";
 import { buscaNoQuadro, ehMotivo, esperaResposta, FASES, MOTIVOS, ordemDoQuadro, passaNoFiltro, proximoPasso, reais, situacaoDoPrazo, somaDosPasseios, ultimaNovidade, type LeadDoQuadro } from "@/lib/quadro";
+import { citaPasseio, nomeDoPasseio, passeioEhDoLead } from "./passeio-do-lead";
 import { acharLead, banco, leadId, leitura, lido, recusar, uuid } from "./tipos";
 
 /** O que o assistente lê do Kanban. Nenhuma destas funções muda nada. */
@@ -22,7 +23,7 @@ function porExtenso(desde: number, agora: number): string {
 const corta = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
 /** Volta para o modelo e, pela rota, vira o cartão com "Levar para a conversa". */
-export type Rascunho = { rascunho: { leadId: string; telefone: string; nome: string; texto: string } };
+export type Rascunho = { rascunho: { leadId: string; telefone: string; nome: string; texto: string; /** O que conferir antes de usar. */ aviso?: string } };
 
 /** Um lead em poucas palavras: o quadro inteiro cabe numa resposta. */
 function resumido(l: LeadDoQuadro, agora: number) {
@@ -194,10 +195,18 @@ export const LEITURAS_DO_KANBAN = [
     leitura({
         nome: "rascunhar_resposta",
         descricao: "Mostra para a pessoa um texto pronto para responder o cliente no WhatsApp. Não envia: ela revisa e manda pela conversa.",
-        esquema: z.object({ lead_id: leadId, texto: z.string().trim().min(1).max(1500) }),
+        esquema: z.object({
+            lead_id: leadId,
+            texto: z.string().trim().min(1).max(1500),
+            passeio: z.string().trim().min(3).max(120).nullable().describe("o título do passeio do catálogo de onde saiu qualquer dado do texto, mesmo sem citar o nome; null se nada veio do catálogo"),
+        }),
         ler: async (a): Promise<Rascunho> => {
-            const lead = await acharLead(a.lead_id);
-            return { rascunho: { leadId: lead.id, telefone: lead.telefone, nome: lead.apelido, texto: a.texto } };
+            const lead = await acharLead(a.lead_id), pronto = { leadId: lead.id, telefone: lead.telefone, nome: lead.apelido, texto: a.texto };
+            if (!a.passeio || (await passeioEhDoLead(lead, a.passeio))) return { rascunho: pronto };
+            const nome = nomeDoPasseio(a.passeio);
+            // Oferecer um passeio novo é venda, e vai com o nome. Sem o nome, o cliente leria como se fosse o dele.
+            if (!citaPasseio(a.texto, nome)) recusar(`Nem a ficha nem a conversa dizem que o passeio deste lead é ${nome}. Tire do texto o que veio de lá e pergunte ao cliente qual é o passeio. Só se a pessoa pediu para oferecer ${nome}, escreva o nome no texto.`);
+            return { rascunho: { ...pronto, aviso: `Usa dados de ${nome}, que não está na ficha nem na conversa. Confira se é esse o passeio.` } };
         },
     }),
 ];

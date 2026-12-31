@@ -111,6 +111,8 @@ test("números: troca o período sem buscar de novo, e explica quando o banco ai
     await abrir(page);
     const contatos = cartao(page, "Contatos novos"), meses = contatos.getByRole("list", { name: "Contatos por mês" }).getByRole("listitem");
     await expect(contatos).toContainText("119");
+    // Em desenvolvimento o React busca duas vezes ao abrir: espera a segunda antes de zerar a conta.
+    await page.waitForLoadState("networkidle");
     await mundo.consultas();
     await page.getByRole("group", { name: "Período" }).getByRole("button", { name: "6 meses" }).click();
     await expect(contatos.locator(".sr-only", { hasText: /^120$/ })).toBeAttached();
