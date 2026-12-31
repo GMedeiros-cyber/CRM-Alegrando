@@ -10,6 +10,7 @@ import { contratoEmDestaque } from "@/lib/ficha";
 import { getCalendarClient } from "@/lib/google/calendar";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { somarDias, type EtapaDoQuadro } from "@/lib/quadro";
+import { acompanharEvento } from "@/lib/roteiro";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 // =============================================
@@ -149,6 +150,7 @@ export async function deleteAgendamento(googleEventId: string) {
             calendarId,
             eventId: googleEventId,
         });
+        await acompanharEvento({ eventoId: googleEventId, dia: "", tipo: "apagado", escola: null });
 
         return { success: true };
     } catch (err) {
@@ -309,7 +311,9 @@ async function gravarNovo(d: DadosDoEvento): Promise<Salvo> {
             calendarId: agendaId(), sendUpdates: "none",
             requestBody: { summary: nomeNaAgenda(d, escola?.nome ?? null), description: d.observacao, ...quando(d), ...(convidado && { attendees: [{ email: convidado, displayName: escola!.nome }] }), extendedProperties: { private: guardados(d, escola, convidado) } },
         });
-        return data.id ? { ok: true, id: data.id } : falhou("criar", "sem id", NAO_SALVOU);
+        if (!data.id) return falhou("criar", "sem id", NAO_SALVOU);
+        await acompanharEvento({ eventoId: data.id, dia: d.dia, tipo: d.tipo, escola });
+        return { ok: true, id: data.id };
     } catch (e) { return falhou("criar", e, NAO_SALVOU); }
 }
 
@@ -336,6 +340,8 @@ export async function mudarEvento(id: string, mudancas: Partial<DadosDoEvento>, 
         if (mexeu("convidar", "telefone")) requestBody.attendees = [...(cru.attendees ?? []).filter((a) => a.email !== atual.convidado), ...(convidado ? [{ email: convidado, displayName: escola!.nome }] : [])];
         requestBody.extendedProperties = { private: { ...guardados(d, escola, mexeu("convidar", "telefone") ? convidado : atual.convidado), ...(!mexeu("telefone") && { leadId: atual.vinculo ?? "", nomeEscola: nome ?? "" }) } };
         await agenda.events.patch({ calendarId: agendaId(), eventId: id, sendUpdates: "none", requestBody });
+        // Evento antigo, ligado só pelo nome: a tela de Tarefas acerta os prazos dele ao abrir.
+        if (mexeu("tipo", "telefone") || (escola && mexeu("dia"))) await acompanharEvento({ eventoId: id, dia: d.dia, tipo: d.tipo, escola });
         return { ok: true, id };
     } catch (e) { return falhou("mudar", e, NAO_SALVOU); }
 }
@@ -345,6 +351,7 @@ export async function apagarEvento(id: string): Promise<{ ok: true } | Falha> {
     await requireAuth();
     try {
         await getCalendarClient().events.delete({ calendarId: agendaId(), eventId: id, sendUpdates: "none" });
+        await acompanharEvento({ eventoId: id, dia: "", tipo: "apagado", escola: null });
         return { ok: true };
     } catch (e) { return falhou("apagar", e, "Não deu para apagar da agenda do Google. Tente de novo."); }
 }
@@ -355,7 +362,10 @@ export async function devolverEvento(id: string, dados: DadosDoEvento): Promise<
     if (!lido.success) return { ok: false, error: NAO_SALVOU };
     try {
         const { data } = await getCalendarClient().events.patch({ calendarId: agendaId(), eventId: id, sendUpdates: "none", requestBody: { status: "confirmed" } });
-        if (data.status === "confirmed" && data.id) return { ok: true, id: data.id };
+        if (data.status === "confirmed" && data.id) {
+            await acompanharEvento({ eventoId: data.id, dia: lido.data.dia, tipo: lido.data.tipo, escola: await escolaPor(lido.data.telefone) });
+            return { ok: true, id: data.id };
+        }
     } catch (e) { console.warn("[agenda] o apagado não voltou, criando outro:", e instanceof Error ? e.message : e); }
     return gravarNovo(lido.data);
 }

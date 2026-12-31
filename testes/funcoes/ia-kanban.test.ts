@@ -3,6 +3,8 @@ import fs from "node:fs";
 import { beforeEach, test } from "node:test";
 import { LEITURAS_DA_AGENDA } from "@/lib/ia/agenda-ler";
 import { MUDANCAS_DA_AGENDA } from "@/lib/ia/agenda-mudar";
+import { LEITURAS_DE_TAREFAS } from "@/lib/ia/tarefas-ler";
+import { MUDANCAS_DE_TAREFAS } from "@/lib/ia/tarefas-mudar";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
 import { confirmar, desfazer, FERRAMENTAS, novoPedido, paraOModelo, recusarAcoes, ultimasAcoes, usar } from "@/lib/ia/executar";
 import { citaPasseio } from "@/lib/ia/passeio-do-lead";
@@ -173,18 +175,6 @@ test("definir_atendente", async () => {
     await recusa("definir_atendente", { lead_id: LEAD(0), pessoa_id: id("8", 9) }, /não está na equipe/);
 });
 
-// --------------------------------------------------------------- tarefas
-const tarefas = async () => (await mundo.tabela("lead_tasks")).map((t) => ({ telefone: String(t.telefone), text: t.text, done: t.done, prazo: t.prazo }));
-test("criar, concluir, mudar o dia e apagar tarefa", async () => {
-    await ciclo("criar_tarefa", { lead_id: LEAD(0), texto: "Ligar para a escola", prazo: "2027-02-10" }, /Ligar para a escola/, tarefas, (f: unknown[]) => assert.deepEqual(f, [{ telefone: TEL(0), text: "Ligar para a escola", done: false, prazo: "2027-02-10" }]));
-    const t = await mundo.inserir("lead_tasks", { telefone: TEL(0), text: "Mandar proposta", created_by: "u1" });
-    await ciclo("concluir_tarefa", { tarefa_id: t.id, feita: true }, /^Concluir: Mandar proposta$/, tarefas, (f: { done: boolean }[]) => assert.equal(f[0].done, true));
-    await ciclo("mudar_prazo", { tarefa_id: t.id, prazo: "2027-02-11" }, /sem data → /, tarefas, (f: { prazo: string }[]) => assert.equal(f[0].prazo, "2027-02-11"));
-    await ciclo("apagar_tarefa", { tarefa_id: t.id }, /Mandar proposta/, tarefas, (f: unknown[]) => assert.equal(f.length, 0));
-    await recusa("criar_tarefa", { lead_id: LEAD(0), texto: "x", prazo: "2027-02-31" }, /dia não existe/);
-    await recusa("concluir_tarefa", { tarefa_id: id("7", 77), feita: true }, /tarefa não existe/);
-});
-
 // ---------------------------------------------------------------- etapas
 const quadro = async () => (await mundo.tabela("kanban_columns")).map((e) => ({ id: e.id, nome: e.name, posicao: e.position, fase: e.fase ?? null, dias: e.dias_limite ?? 14 })).sort((a, b) => Number(a.posicao) - Number(b.posicao));
 test("criar, editar e reordenar etapa", async () => {
@@ -298,7 +288,7 @@ test("dois cliques rodam uma vez só", async () => {
     const a = await pedir("criar_tarefa", { lead_id: LEAD(0), texto: "Uma vez", prazo: null });
     const r = (await Promise.all([confirmar([a.id]), confirmar([a.id])])).flat() as { ok: boolean }[];
     assert.deepEqual(r.map((x) => x.ok).sort(), [false, true]);
-    assert.equal((await tarefas()).length, 1);
+    assert.equal((await mundo.tabela("lead_tasks")).length, 1);
 });
 test("se outra pessoa mexeu no meio, nem executa nem desfaz por cima", async () => {
     const a = await pedir("mover_lead", { lead_id: LEAD(0), etapa_id: ETAPA(2) });
@@ -354,7 +344,7 @@ test("excluir contato e apagar conversa não existem para o assistente", () => {
 test("todas as funções têm teste, estão no mapa e no formato que o modelo recebe", () => {
     const mapa = fs.readFileSync("docs/ia-kanban.md", "utf8");
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !mapa.includes(`\`${n}\``)), [], "falta no docs/ia-kanban.md");
-    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA].map((f) => f.nome)); // têm o teste delas
+    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...MUDANCAS_DE_TAREFAS].map((f) => f.nome)); // têm o teste delas
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !usadas.has(n) && !outras.has(n)), []);
     for (const f of paraOModelo()) {
         assert.match(f.nome, /^[a-z_]{3,40}$/);

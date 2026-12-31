@@ -3,6 +3,7 @@ import { decididasEm, paraOModelo, usar } from "./executar";
 import type { EventoDaIa, FalaDaConversa, Secao } from "./eventos";
 import type { Rascunho } from "./kanban-ler";
 import { contexto, PROMPT } from "./prompt";
+import { quemPergunta } from "./tipos";
 
 /**
  * A conversa com o modelo: manda a pergunta, roda as funções que ele pede e
@@ -20,7 +21,7 @@ const MAXIMO_POR_FUNCAO = 110_000;
 
 const PASSOS: Record<string, string> = {
     ver_resumo: "Olhando o quadro", ver_numeros: "Olhando os números", ver_quadro: "Olhando os leads", ver_lead: "Lendo a ficha", ver_conversa: "Lendo as conversas", ver_encerrados: "Olhando os encerrados",
-    ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", ver_dias_livres: "Procurando dias livres", rascunhar_resposta: "Escrevendo o texto",
+    ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", ver_dias_livres: "Procurando dias livres", ver_tarefas: "Olhando as tarefas", ver_roteiros: "Olhando os roteiros", rascunhar_resposta: "Escrevendo o texto",
     consultar_conhecimento: "Consultando o que eu sei", ver_passeios: "Olhando o catálogo", ver_como_a_equipe_responde: "Vendo como a equipe responde",
 };
 
@@ -101,9 +102,10 @@ export async function* conversar({ falas, lead, secao, mes, pedidoId, pedidosAnt
     sinal: AbortSignal;
 }): AsyncGenerator<EventoDaIa> {
     const ferramentas: Item[] = paraOModelo().map((f) => ({ type: "function", name: f.nome, description: f.descricao, parameters: f.parametros, strict: false }));
+    const [pessoa, decididas] = await Promise.all([quemPergunta(), decididasEm(pedidosAntigos)]);
     const input: Item[] = [
         ...falas.map((f) => ({ role: f.de === "pessoa" ? "user" : "assistant", content: f.texto })),
-        { role: "developer", content: contexto({ agora: new Date(), lead, secao, mes, decididas: await decididasEm(pedidosAntigos) }) },
+        { role: "developer", content: contexto({ agora: new Date(), pessoa, lead, secao, mes, decididas }) },
     ];
     // A última fala é a pergunta: o contexto entra antes dela.
     input.push(input.splice(-2, 1)[0]);
@@ -145,6 +147,7 @@ export async function* conversar({ falas, lead, secao, mes, pedidoId, pedidosAnt
                 }
                 // A tela da Agenda marca no calendário os mesmos dias que ele leu.
                 if (r.ok && "dados" in r && p.name === "ver_dias_livres") yield { tipo: "dias", dias: (r.dados as { dias: string[] }).dias };
+                if (r.ok && "dados" in r && p.name === "ver_roteiros") yield { tipo: "roteiro", passos: (r.dados as { marcar_na_grade: string[] }).marcar_na_grade };
                 const texto = JSON.stringify(saida);
                 input.push({ type: "function_call_output", call_id: p.call_id, output: texto.length > MAXIMO_POR_FUNCAO ? JSON.stringify({ ok: false, error: "Veio coisa demais. Use os filtros ou um limite menor." }) : texto });
             }

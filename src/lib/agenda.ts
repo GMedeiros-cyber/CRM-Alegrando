@@ -80,7 +80,7 @@ export const corDoGrupo = (g: Grupo): string | null => (g === "compromisso" || g
 
 // ------------------------------------------------------------ calendário
 export const DIAS_CURTOS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+export const DIAS_LONGOS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 export const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const utc = (dia: string) => new Date(`${dia.slice(0, 10)}T12:00:00Z`);
 export const diaDaSemana = (dia: string) => utc(dia).getUTCDay();
@@ -88,7 +88,7 @@ export const numeroDoDia = (dia: string) => Number(dia.slice(8, 10));
 export const mesDe = (dia: string) => MESES[Number(dia.slice(5, 7)) - 1];
 export const maiuscula = (s: string) => s.charAt(0).toLocaleUpperCase("pt-BR") + s.slice(1);
 /** "quinta, 22 de abril" */
-export const porExtenso = (dia: string) => `${DIAS[diaDaSemana(dia)]}, ${numeroDoDia(dia)} de ${mesDe(dia)}`;
+export const porExtenso = (dia: string) => `${DIAS_LONGOS[diaDaSemana(dia)]}, ${numeroDoDia(dia)} de ${mesDe(dia)}`;
 export const diasEntre = (de: string, ate: string) => Math.round((utc(ate).getTime() - utc(de).getTime()) / 86_400_000);
 export const faltam = (dia: string, hoje: string) => { const n = diasEntre(hoje, dia); return n < 0 ? "já foi" : n === 0 ? "hoje" : n === 1 ? "amanhã" : `em ${n} dias`; };
 export const sequencia = (de: string, n: number) => Array.from({ length: n }, (_, i) => somarDias(de, i));

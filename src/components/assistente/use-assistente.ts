@@ -20,13 +20,15 @@ const POR_IDA = 10;
  * A conversa com o Assistente. Mora fora do painel para continuar de pé quando
  * ele fecha, por exemplo ao abrir a ficha de um lead citado.
  */
-export function useAssistente({ secao, mesNaTela, onMudou, onFeito, onDias }: {
+export function useAssistente({ secao, mesNaTela, onMudou, onFeito, onDias, onPassos }: {
     secao: Secao | undefined; /** O mês do calendário aberto, na hora da pergunta. */ mesNaTela: () => string | undefined;
     /** Algo mudou no banco: releia. */
     onMudou: () => void;
     onFeito: (texto: string, desfazer?: () => void) => void;
     /** Dias que a resposta citou, para a Agenda marcar. */
     onDias: (dias: string[]) => void;
+    /** Passos do roteiro que a resposta citou, para Tarefas marcar. */
+    onPassos: (ids: string[]) => void;
 }) {
     const [falas, setFalas] = useState<Fala[]>([]);
     const [lead, setLead] = useState<LeadDaPergunta | null>(null);
@@ -55,7 +57,7 @@ export function useAssistente({ secao, mesNaTela, onMudou, onFeito, onDias }: {
         por((l) => [...l, { id, de: "pessoa", texto }, { id: idDela, de: "assistente", texto: "", acoes: [], rascunhos: [], passo: "Pensando", erro: null }]);
         setOcupado(true);
 
-        const recebe = (e: EventoDaIa) => e.tipo === "dias" ? onDias(e.dias) : naResposta(idDela, (r) => {
+        const recebe = (e: EventoDaIa) => e.tipo === "dias" ? onDias(e.dias) : e.tipo === "roteiro" ? onPassos(e.passos) : naResposta(idDela, (r) => {
             switch (e.tipo) {
                 case "texto": return { texto: r.texto + e.texto, passo: null };
                 case "passo": return { passo: e.texto };
@@ -92,7 +94,7 @@ export function useAssistente({ secao, mesNaTela, onMudou, onFeito, onDias }: {
             else recebe({ tipo: "erro", texto: `Não deu para falar com o assistente. ${SEM_REDE}` });
         }
         if (parada.current === corte) { parada.current = null; setOcupado(false); }
-    }, [lead, mesNaTela, naConversa, naResposta, onDias, por, secao]);
+    }, [lead, mesNaTela, naConversa, naResposta, onDias, onPassos, por, secao]);
 
     const parar = useCallback(() => parada.current?.abort(), []);
     /** Sai da conversa atual. O que ficou sem decisão é recusado: ninguém veria o cartão de novo a tempo. */

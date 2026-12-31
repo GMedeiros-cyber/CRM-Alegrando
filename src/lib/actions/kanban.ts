@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/auth";
+import { apagarTarefa } from "@/lib/actions/tarefas";
 import { lerEtapas, semMigration } from "@/lib/etapas";
 import { CANAL_ATIVO, canalDaConsulta } from "@/lib/canal";
 import { contratoEmDestaque, type TaskItem } from "@/lib/ficha";
@@ -322,16 +323,5 @@ export async function mudarPrazo(id: string, prazo: string | null) {
 }
 
 export async function deleteLeadTask(id: string) {
-    await requireAuth();
-    const supabase = createServerSupabaseClient();
-    const { error } = await supabase
-        .from("lead_tasks")
-        .delete()
-        .eq("id", id);
-
-    if (error) {
-        console.error("[deleteLeadTask]", error.message);
-        return { success: false };
-    }
-    return { success: true };
+    return { success: (await apagarTarefa(id, "escola")).ok };
 }

@@ -39,7 +39,7 @@ O sistema está em produção e é usado pela equipe comercial da Alegrando no d
 | **Leads** | Cadastro, histórico completo e dados de cada escola ou cliente |
 | **Agenda** | Agendamentos sincronizados com o Google Calendar |
 | **E-mails** | Envio em lote com anexos, agendamento e acompanhamento das respostas |
-| **Tarefas** | Quadro da equipe com listas, cartões e responsáveis |
+| **Tarefas** | O que fazer hoje, o quadro da equipe e o roteiro de cada passeio, que nasce quando ele entra na agenda |
 | **Base de passeios** | Catálogo de passeios com embeddings, consultado pelo agente de IA |
 | **Follow-up** | Rotina diária que dispara os retornos programados |
 | **Dashboard** | Visão geral do funil e do atendimento |

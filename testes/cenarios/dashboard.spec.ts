@@ -86,6 +86,9 @@ test("próximo passeio diz a etapa do lead, e a agenda fora do ar não derruba o
     await abrir(page);
     await expect(c.getByRole("alert")).toContainText("Não deu para ler a agenda");
     await expect(cartao(page, "Contatos novos")).toContainText("120");
+    // Em desenvolvimento o React lê tudo duas vezes. A segunda leitura, atrasada, traria a agenda antes do clique.
+    await page.waitForLoadState("networkidle");
+    await expect(c.getByRole("alert")).toBeVisible();
     await mundo.regras({ quebrar: [] });
     await c.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(c).toContainText("Museu Catavento");

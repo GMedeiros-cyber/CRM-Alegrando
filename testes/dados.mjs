@@ -70,7 +70,10 @@ export function dados() {
             { id: 2, tipo_passeio: "Paranapiacaba", categoria: "estudos_do_meio", content: "# Paranapiacaba\n\nTrilha, museu e história da ferrovia.", metadata: null, embedding: null },
         ], crm_settings: [], google_agenda: [], webhook_events: [], zapi_eventos_descartados: [], ia_acoes: [], ia_materiais: [], ia_conhecimento: [], ia_conversas: [], ia_mensagens: [],
         users: [{ id: uuid("8", 1), clerk_id: "u1", name: "Gabriel", email: "teste@exemplo.com", avatar_url: null, theme: "light", created_at: iso(DIA), updated_at: iso(DIA) }],
-        task_lists: [{ id: uuid("7", 1), name: "A fazer", position: 0, created_by: "u1", created_at: iso(DIA) }],
-        task_cards: [{ id: uuid("6", 1), list_id: uuid("7", 1), title: "Ligar para a escola", description: null, position: 0, completed: false, due_date: null, created_by: "u1", created_at: iso(DIA) }],
+        task_lists: [["A fazer", "fazer"], ["Fazendo", "fazendo"], ["Feito", "feito"]].map(([name, situacao], i) => ({ id: uuid("7", i + 1), name, situacao, position: i, created_by: "u1", created_at: iso(DIA) })),
+        task_cards: [{ id: uuid("6", 1), list_id: uuid("7", 1), title: "Ligar para a escola", description: null, position: 0, assigned_user_id: null, assigned_user_ids: [], prazo: null, feita_em: null, created_by: "u1", created_at: iso(DIA), updated_at: iso(DIA) }],
+        // Os mesmos que a migration 20261231220000 põe.
+        roteiro_passos: [["Contrato", 40], ["Forms", 30], ["Termo de agendamento", 21], ["E-mail para o parque", 14], ["Correios", 10], ["Vídeo de entrada", 2]].map(([nome, dias_antes], i) => ({ id: uuid("5", i + 1), nome, dias_antes, quem: [], tirado_em: null, created_at: iso(DIA) })),
+        roteiro_dispensas: [],
     };
 }

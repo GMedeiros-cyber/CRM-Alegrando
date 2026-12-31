@@ -12,7 +12,7 @@ function conferir(e: EventoFalso) {
 }
 let serie = 0;
 export const eventos = (cofre: Cofre) => {
-    const achar = async (id: string) => { const e = (await cofre.todos()).find((x) => x.id === id); if (!e) throw new Error("Not Found (teste)"); return e; };
+    const achar = async (id: string) => { const e = (await cofre.todos()).find((x) => x.id === id); if (!e) throw Object.assign(new Error("Not Found (teste)"), { code: 404 }); return e; };
     const comFuso = (q: Quando) => (q.dateTime && !/[+-]\d\d:\d\d$|Z$/.test(q.dateTime) ? { ...q, dateTime: `${q.dateTime}-03:00` } : q);
     return {
         list: async () => ({ data: { items: (await cofre.todos()).filter((e) => e.status !== "cancelled") } }),

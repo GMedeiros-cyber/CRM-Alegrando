@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { createContrato, deleteContrato, updateContrato, type CamposContrato } from "@/lib/actions/contratos";
-import { addLeadTask, apagarEtapa, definirAtendente, deleteLeadTask, moverLead, mudarPrazo, reordenarEtapas, salvarEtapa, tirarDoFunil, toggleLeadTask } from "@/lib/actions/kanban";
+import { apagarEtapa, definirAtendente, moverLead, reordenarEtapas, salvarEtapa, tirarDoFunil } from "@/lib/actions/kanban";
 import { assignLabel, createLabel, deleteLabel, removeLabel, updateLabel } from "@/lib/actions/labels";
 import { addPasseioHistorico, deletePasseioHistorico, previaFollowup, previaPosPasseio, sendManualFollowup, sendPosPasseio, toggleIaAtiva, updateCliente } from "@/lib/actions/leads";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { STATUS_CONTRATO } from "@/lib/contratos-status";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { nomeDaEtapa } from "@/lib/previa-conversa";
-import { comFases, DIAS_LIMITE_PADRAO, ehFase, ehMotivo, FASES, MOTIVOS, reordenar, rotuloDoPrazo, type FaseId, type Motivo } from "@/lib/quadro";
+import { comFases, DIAS_LIMITE_PADRAO, ehFase, ehMotivo, FASES, MOTIVOS, reordenar, type FaseId, type Motivo } from "@/lib/quadro";
 import { acharLead, banco, dia, feito, leadId, lido, mudanca, recusar, uuid, type Json } from "./tipos";
 
 /**
@@ -21,7 +21,6 @@ import { acharLead, banco, dia, feito, leadId, lido, mudanca, recusar, uuid, typ
 const SEM_VOLTA = "Não dá para desfazer.";
 const CHEGA_NO_CLIENTE = "Chega no WhatsApp do cliente assim que você confirmar.";
 const br = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
-const quando = (p: string | null) => (p ? rotuloDoPrazo(p, diaEmSaoPaulo(new Date())) : "sem data");
 
 type Etapa = { id: string; nome: string; posicao: number; fase: FaseId; diasLimite: number };
 async function etapas(): Promise<Etapa[]> {
@@ -32,12 +31,6 @@ const acharEtapa = (todas: Etapa[], id: string) => todas.find((e) => e.id === id
 /** Lead sem etapa aparece na primeira: é nela que a pessoa o vê. */
 const nomeNoQuadro = (todas: Etapa[], id: string | null) => nomeDaEtapa((todas.find((e) => e.id === id) ?? todas[0])?.nome ?? "");
 
-async function acharTarefa(id: string) {
-    const t = lido(await banco().from("lead_tasks").select("id, telefone, text, done, prazo").eq("id", id).maybeSingle(), "a tarefa") as { id: string; telefone: string | number; text: string; done: boolean; prazo: string | null } | null;
-    if (!t) return recusar("Esta tarefa não existe mais.");
-    const lead = lido(await banco().from("Clientes _WhatsApp").select("nome").eq("telefone", String(t.telefone)).eq("canal", CANAL_ATIVO).maybeSingle(), "o lead") as { nome: string | null } | null;
-    return { ...t, telefone: String(t.telefone), prazo: t.prazo ?? null, apelido: lead?.nome?.trim() || String(t.telefone) };
-}
 async function acharTag(id: string) {
     return (lido(await banco().from("labels").select("id, name, color").eq("id", id).maybeSingle(), "a tag") as { id: string; name: string; color: string } | null) ?? recusar("Esta tag não existe mais.");
 }
@@ -136,56 +129,6 @@ export const MUDANCAS_DO_KANBAN = [
         },
         fazer: async (a) => feito(await definirAtendente(a.lead_id, a.pessoa_id), "Não deu para salvar quem atende."),
         desfazer: async (a, antes) => feito(await definirAtendente(a.lead_id, antes.atendente), "Não deu para desfazer."),
-    }),
-
-    // ============================================================ tarefas
-    mudanca({
-        nome: "criar_tarefa",
-        descricao: "Cria uma tarefa (próximo passo) no lead, com ou sem dia.",
-        esquema: z.object({ lead_id: leadId, texto: z.string().trim().min(1).max(300), prazo: dia.nullable() }),
-        ver: async (a, criada?: string) => {
-            const l = await acharLead(a.lead_id);
-            if (!criada) return { alvo: l.apelido, estado: null as Json };
-            const t = await acharTarefa(criada);
-            return { alvo: l.apelido, estado: { texto: t.text, prazo: t.prazo, feita: t.done } };
-        },
-        propor: (a) => ({ resumo: `Nova tarefa: ${a.texto} (${quando(a.prazo)})` }),
-        fazer: async (a) => { const l = await acharLead(a.lead_id); return (await addLeadTask(Number(l.telefone), a.texto, a.prazo))?.id ?? recusar("A tarefa não foi criada."); },
-        desfazer: async (_a, _antes, criada) => feito(await deleteLeadTask(criada), "Não deu para desfazer."),
-    }),
-    mudanca({
-        nome: "concluir_tarefa",
-        descricao: "Marca uma tarefa como feita, ou reabre (feita = false).",
-        esquema: z.object({ tarefa_id: uuid, feita: z.boolean() }),
-        ver: async (a) => { const t = await acharTarefa(a.tarefa_id); return { alvo: t.apelido, estado: { texto: t.text, feita: t.done } }; },
-        propor: (a, v) => (v.estado.feita === a.feita ? recusar(a.feita ? "Esta tarefa já está feita." : "Esta tarefa já está aberta.") : { resumo: `${a.feita ? "Concluir" : "Reabrir"}: ${v.estado.texto}` }),
-        fazer: async (a) => feito(await toggleLeadTask(a.tarefa_id, a.feita), "A tarefa não foi marcada."),
-        desfazer: async (a) => feito(await toggleLeadTask(a.tarefa_id, !a.feita), "Não deu para desfazer."),
-    }),
-    mudanca({
-        nome: "mudar_prazo",
-        descricao: "Muda o dia de uma tarefa. null = sem data.",
-        esquema: z.object({ tarefa_id: uuid, prazo: dia.nullable() }),
-        ver: async (a) => { const t = await acharTarefa(a.tarefa_id); return { alvo: t.apelido, estado: { texto: t.text, prazo: t.prazo } }; },
-        propor: (a, v) => (v.estado.prazo === a.prazo ? recusar("A tarefa já está nesse dia.") : { resumo: `${v.estado.texto}: ${quando(v.estado.prazo)} → ${quando(a.prazo)}` }),
-        fazer: async (a) => feito(await mudarPrazo(a.tarefa_id, a.prazo), "O dia não foi salvo."),
-        desfazer: async (a, antes) => feito(await mudarPrazo(a.tarefa_id, antes.prazo), "Não deu para desfazer."),
-    }),
-    mudanca({
-        nome: "apagar_tarefa",
-        descricao: "Apaga uma tarefa. Se ela já foi cumprida, prefira concluir_tarefa.",
-        esquema: z.object({ tarefa_id: uuid }),
-        ver: async (a, recriada?: string) => {
-            const t = await acharTarefaOuNada(recriada ?? a.tarefa_id);
-            return { alvo: t?.apelido ?? "", estado: t ? { telefone: t.telefone, texto: t.text, prazo: t.prazo, feita: t.done } : null };
-        },
-        propor: (_a, v) => (v.estado ? { resumo: `Apagar tarefa: ${v.estado.texto}` } : recusar("Esta tarefa não existe mais.")),
-        fazer: async (a) => feito(await deleteLeadTask(a.tarefa_id), "A tarefa não foi apagada."),
-        desfazer: async (_a, antes) => {
-            if (!antes) return recusar("Não deu para desfazer.");
-            const nova = (await addLeadTask(Number(antes.telefone), antes.texto, antes.prazo)) ?? recusar("Não deu para desfazer.");
-            if (antes.feita) feito(await toggleLeadTask(nova.id, true), "A tarefa voltou, mas aberta.");
-        },
     }),
 
     // ============================================================ etapas
@@ -457,10 +400,6 @@ export const MUDANCAS_DO_KANBAN = [
     }),
 ];
 
-async function acharTarefaOuNada(id: string) {
-    const existe = lido(await banco().from("lead_tasks").select("id").eq("id", id).limit(1), "a tarefa") as unknown[];
-    return existe.length ? acharTarefa(id) : null;
-}
 async function acharPasseio(id: string): Promise<{ telefone: string; destino: string; data: string } | null> {
     const p = lido(await banco().from("passeios_historico").select("telefone, destino, data_passeio").eq("id", id).maybeSingle(), "o passeio") as { telefone: string | number; destino: string; data_passeio: string } | null;
     return p ? { telefone: String(p.telefone), destino: p.destino, data: p.data_passeio } : null;

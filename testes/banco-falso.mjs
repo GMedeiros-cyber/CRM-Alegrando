@@ -55,7 +55,10 @@ const PADRAO = {
     messages: () => ({ sender_name: null, media_type: "text", metadata: null, reactions: {}, pinned: false, created_by: null, canal: "alegrando" }),
     "Clientes _WhatsApp": () => ({ nome: null, favorito: false, ia_ativa: true, foto_url: null, last_seen_at: null, canal: "alegrando", kanban_position: 0 }),
     contratos: () => ({ status: "rascunho" }),
-    lead_tasks: () => ({ done: false, prazo: null }),
+    lead_tasks: () => ({ done: false, prazo: null, quem: [], observacao: null, fazendo: false, feita_em: null, passo_id: null, evento_id: null, evento_dia: null }),
+    task_cards: () => ({ description: null, position: 0, assigned_user_id: null, assigned_user_ids: [], prazo: null, feita_em: null }),
+    task_lists: () => ({ situacao: null }),
+    roteiro_passos: () => ({ quem: [], tirado_em: null }),
     kanban_columns: () => ({ slug: null, fase: null, dias_limite: 14 }),
     respostas_rapidas: () => ({ ordem: 0, ativo: true }),
     ia_acoes: () => ({ situacao: "pendente", aviso: null, cuidado: false, antes: null, depois: null, saida: null, erro: null, decidida_em: null }),
@@ -64,6 +67,8 @@ const PADRAO = {
     email_sends: () => ({ status: "pending", sent_at: null, error_message: null }),
 };
 const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"] };
+/** Índice único com mais de uma coluna, em que nulo não conta. */
+const UNICAS = { lead_tasks: ["evento_id", "passo_id"] };
 
 // ---------------------------------------------------------------- filtros
 const ler = (l, coluna) => {
@@ -253,8 +258,16 @@ Object.assign(RPC, {
     },
 });
 
+/** `marcar_tarefa_feita`, da migration 20261231220000: vale também ao criar. */
+const pronta = (l, sim) => { l.feita_em = sim ? (l.feita_em ?? agora()) : null; };
+const AO_GRAVAR = {
+    lead_tasks(l, antes) { if (antes && antes.done === l.done) return; if (l.done) l.fazendo = false; pronta(l, l.done); },
+    task_cards(l, antes) { if (antes && antes.list_id === l.list_id) return; pronta(l, T.task_lists.find((x) => x.id === l.list_id)?.situacao === "feito"); },
+};
 /** O gatilho `marcar_troca_de_etapa` da migration 20261231090000. */
 const GATILHO = {
+    lead_tasks: (l, antes) => { l.updated_at = agora(); AO_GRAVAR.lead_tasks(l, antes); },
+    task_cards: (l, antes) => { l.updated_at = agora(); AO_GRAVAR.task_cards(l, antes); },
     "Clientes _WhatsApp"(l, antes) {
         if (l.kanban_column_id === antes.kanban_column_id) return;
         if ((l.etapa_desde ?? null) === (antes.etapa_desde ?? null)) l.etapa_desde = agora();
@@ -283,6 +296,7 @@ const comoGuarda = (tabela, linha) => (tabela === "ia_acoes" ? jsonb(linha) : li
 function inserir(tabela, linha, { avisa = true } = {}) {
     linha = comoGuarda(tabela, linha);
     const nova = { id: randomUUID(), created_at: agora(), updated_at: agora(), ...PADRAO[tabela]?.(), ...linha };
+    AO_GRAVAR[tabela]?.(nova);
     T[tabela].push(nova);
     if (avisa) avisar("INSERT", tabela, nova);
     return nova;
@@ -296,6 +310,7 @@ const FILHOS = {
     ia_conversas: [["ia_mensagens", "conversa_id", "apaga"]],
     kanban_columns: [["Clientes _WhatsApp", "kanban_column_id", "solta"]],
     task_lists: [["task_cards", "list_id", "apaga"]],
+    roteiro_passos: [["lead_tasks", "passo_id", "solta"], ["roteiro_dispensas", "passo_id", "apaga"]],
 };
 function apagar(tabela, linhas) {
     if (!linhas.length) return;
@@ -324,14 +339,20 @@ function rest(q, r, url, corpo) {
         r.setHeader("content-type", "application/json");
         return r.end(JSON.stringify(f(json)));
     }
+    // Tabela que a migration ainda não criou: `sumir` com o nome dela.
+    if (regras.sumir.includes(nome)) return erro(r, 404, "PGRST205", `Could not find the table 'public.${nome}' in the schema cache`);
     if (!T[nome]) { console.error("[banco-falso] tabela não imitada:", nome); return erro(r, 404, "42P01", `tabela ${nome} não existe`); }
 
     const p = url.searchParams, prefer = q.headers.prefer ?? "";
+    // `lead_tasks.telefone` é numérico de verdade: grupo de WhatsApp ("...-group") derruba a consulta.
+    if (nome === "lead_tasks" && [p.get("telefone") ?? "", ...[].concat(json ?? []).map((l) => String(l.telefone ?? ""))].some((t) => t.includes("-group"))) return erro(r, 400, "22P02", "invalid input syntax for type numeric");
     let linhas = [];
+    const semColuna = json && Object.keys([].concat(json)[0] ?? {}).find((c) => regras.sumir.includes(c));
+    if (semColuna) return erro(r, 400, "PGRST204", `Could not find the '${semColuna}' column of '${nome}' in the schema cache`);
     if (q.method === "POST") {
-        const unica = p.get("on_conflict")?.split(",") ?? CHAVE_UNICA[nome];
+        const unica = p.get("on_conflict")?.split(",") ?? CHAVE_UNICA[nome] ?? UNICAS[nome];
         for (const l of [].concat(json)) {
-            const igual = unica && T[nome].find((x) => unica.every((c) => l[c] !== undefined && String(x[c]) === String(l[c])));
+            const igual = unica && T[nome].find((x) => unica.every((c) => l[c] !== undefined && l[c] !== null && String(x[c]) === String(l[c])));
             if (igual && prefer.includes("merge-duplicates")) { Object.assign(igual, l); avisar("UPDATE", nome, igual); linhas.push(igual); }
             else if (igual && prefer.includes("ignore-duplicates")) continue;
             else if (igual) return erro(r, 409, "23505", `duplicate key value violates unique constraint em ${nome}`);

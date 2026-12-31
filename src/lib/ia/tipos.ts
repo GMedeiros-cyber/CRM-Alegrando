@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requireAuth } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { CANAL_ATIVO } from "@/lib/canal";
 
@@ -74,6 +75,13 @@ export function lido<T>(r: { data: T; error: { message: string } | null }, oque:
 /** Para as actions que respondem `{ ok }` ou `{ success }`. */
 export function feito(r: { ok?: boolean; success?: boolean; error?: string } | null, falha: string): void {
     if (!r || !(r.ok ?? r.success)) recusar(r?.error ?? falha);
+}
+
+/** "Minhas tarefas" depende disto. Sem achar, ele responde do mesmo jeito e pergunta de quem é. */
+export async function quemPergunta(): Promise<{ id: string; nome: string } | null> {
+    const { data, error } = await banco().from("users").select("id, name").eq("clerk_id", await requireAuth()).maybeSingle();
+    if (error) console.error("[ia] quem pergunta:", error.message);
+    return data?.name ? { id: data.id as string, nome: data.name as string } : null;
 }
 
 export type LinhaLead = {

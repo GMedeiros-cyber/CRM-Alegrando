@@ -1,6 +1,6 @@
 # Assistente: o que ele lê, o que ele muda e o que ele sabe
 
-O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, tarefas de lead e contratos. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
+O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, agenda, tarefas e contratos. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
 
 ## Como funciona
 
@@ -31,7 +31,7 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 - **Voltar**: a seta no canto anda um passo de cada vez (texto aberto, O que eu sei, Histórico, conversa, ficha). A tela não fecha nada para ele abrir: só cobre, e ao sair a ficha está na mesma aba, com o texto pela metade. Tela nova que ele cobrir passa `volta` em `useTelaDoAssistente`. Lead citado que abre a ficha deixa nela uma seta de volta para o assistente.
 - Em Conversas ele já sabe qual lead está aberto. "Usar na conversa" escreve na caixa, depois do que já estava digitado, e não envia.
 
-## Ler (10)
+## Ler (13)
 
 | Função | O que traz | Opções |
 |---|---|---|
@@ -45,9 +45,11 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `ver_equipe` | Quem pode atender | |
 | `ver_agenda` | Passeios e compromissos, o que falta em cada um e os contratos com data fora da agenda | período, só de um lead |
 | `ver_dias_livres` | Dias de aula sem passeio e sem feriado. Na Agenda, ficam marcados no calendário | período de até 3 meses |
+| `ver_tarefas` | Tarefas de escola e da equipe, das atrasadas às sem dia, com quem faz e o passeio. Traz a equipe | atrasadas, até hoje, até o fim da semana, sem dia, feitas; pessoa ou ninguém; escola; palavra |
+| `ver_roteiros` | O roteiro de cada passeio: o que foi feito, o que atrasou e até quando vai cada passo. Em Tarefas, a coluna do passo pedido fica marcada | passo, escola |
 | `rascunhar_resposta` | Mostra um texto para responder o cliente. Não envia: o botão leva para a caixa de Conversas | |
 
-## Mudar (27)
+## Mudar (30)
 
 "Grava em" é a tabela ou o serviço. "Desfaz" diz se existe volta com um clique.
 
@@ -59,14 +61,19 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `encerrar_lead` | Tira do funil: concluído, preço, data, sumiu, fechou com outra | `Clientes _WhatsApp` | sim | |
 | `definir_atendente` | Define quem atende, ou ninguém | `Clientes _WhatsApp` | sim | |
 
-### Tarefas do lead
+### Tarefas
+
+As de escola ficam em `lead_tasks`; as da equipe, em `task_cards`. As funções valem para as duas.
 
 | Função | O que faz | Grava em | Desfaz | Cuidado |
 |---|---|---|---|---|
-| `criar_tarefa` | Cria o próximo passo, com ou sem dia | `lead_tasks` | sim | |
-| `concluir_tarefa` | Marca como feita ou reabre | `lead_tasks` | sim | |
-| `mudar_prazo` | Troca o dia, ou tira | `lead_tasks` | sim | |
-| `apagar_tarefa` | Apaga | `lead_tasks` | sim | |
+| `criar_tarefa` | Cria, com ou sem dia e pessoas. Com lead, é da escola; sem, da equipe | `lead_tasks` ou `task_cards` | sim | |
+| `concluir_tarefa` | Marca como feita ou reabre | `lead_tasks` ou `task_cards` | sim | |
+| `mudar_tarefa` | Troca texto, dia, quem faz, observação ou situação | `lead_tasks` ou `task_cards` | sim | |
+| `mudar_varias_tarefas` | A mesma troca de pessoa, dia ou situação em até 50 | `lead_tasks` ou `task_cards` | sim | |
+| `apagar_tarefa` | Apaga. Passo do roteiro fica dispensado naquele passeio | `lead_tasks` ou `task_cards`, `roteiro_dispensas` | sim | |
+| `mudar_roteiro` | Cria um passo ou muda nome, dias e pessoas para todas as escolas | `roteiro_passos`, `lead_tasks` | sim | |
+| `tirar_do_roteiro` | Tira um passo de todas as escolas, com as tarefas abertas dele | `roteiro_passos`, `lead_tasks` | sim | |
 
 ### Etapas
 
@@ -157,7 +164,7 @@ A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiai
 
 ## Próximas seções
 
-O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Tarefas da equipe, E-mails, Modelos e Configurações.
+O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), E-mails, Modelos e Configurações. As colunas do quadro de Tarefas também ficam com a pessoa.
 
 ## O modelo
 
@@ -169,6 +176,6 @@ O assistente já abre em todas, mas por enquanto só muda o que está na lista a
 
 ## Para publicar
 
-1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql`, `20261231170000_ia_conhecimento.sql` e `20261231200000_dashboard_numeros.sql` (no banco de teste já estão).
+1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql`, `20261231170000_ia_conhecimento.sql`, `20261231200000_dashboard_numeros.sql` e `20261231220000_tarefas_e_roteiro.sql` (no banco de teste já estão).
 2. Guardar o material "Como a Alegrando atende" em **O que eu sei** (no banco de teste já está).
 3. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.

@@ -21,8 +21,9 @@ import { useAssistente, type LeadDaPergunta, type Rascunho } from "./use-assiste
  */
 export const VOLTAR_PARA_A_FICHA = "Voltar para a ficha";
 export const VOLTAR_PARA_A_AGENDA = "Voltar para a agenda";
+export const VOLTAR_PARA_AS_TAREFAS = "Voltar para as tarefas";
 /** Estas abrem por cima da tela e já a escureceram: dois véus deixariam tudo preto. */
-const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA];
+const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA, VOLTAR_PARA_AS_TAREFAS];
 type Tela = {
     /** Lead que está na frente da pessoa. A pergunta sai sobre ele. */
     lead?: LeadDaPergunta | null;
@@ -40,6 +41,8 @@ type Tela = {
     onRascunho?: (r: Rascunho) => boolean;
     /** Dias que a resposta citou. Só a Agenda tem onde marcar. */
     onDias?: (dias: string[]) => void;
+    /** Passos do roteiro que a resposta citou. Só Tarefas tem onde marcar. */
+    onPassos?: (ids: string[]) => void;
 };
 export type Abertura = { lead?: LeadDaPergunta | null; sugestao?: Sugestao };
 type Valor = { aberta: boolean; secao: Secao | undefined; abrir: (o?: Abertura) => void; /** `false`: o foco vai para outro lugar, como a ficha que abriu. */ fechar: (devolveFoco?: boolean) => void; sugeridos: ReadonlySet<string>; registrar: (t: Tela) => () => void; trocarLead: (l: LeadDaPergunta | null) => void; setVolta: (rotulo: string | null) => void };
@@ -61,6 +64,7 @@ export function useTelaDoAssistente(tela: Tela) {
         ...(atual.current.onTelefone && { onTelefone: (t: string) => atual.current.onTelefone?.(t) }),
         onRascunho: (r) => atual.current.onRascunho?.(r) ?? false,
         onDias: (d) => atual.current.onDias?.(d),
+        onPassos: (p) => atual.current.onPassos?.(p),
     }), [registrar]);
     const chave = tela.lead ? `${tela.lead.id ?? ""}|${tela.lead.telefone ?? ""}|${tela.lead.nome}` : "";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- o objeto nasce a cada desenho; o que importa é o lead
@@ -93,6 +97,7 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
         mesNaTela: useCallback(() => tela.current.mes, []),
         onMudou: useCallback(() => tela.current.onMudou?.(), []),
         onDias: useCallback((d: string[]) => tela.current.onDias?.(d), []),
+        onPassos: useCallback((p: string[]) => tela.current.onPassos?.(p), []),
         onFeito: useCallback((texto: string, desfazer?: () => void) => setAviso({ tipo: "certo", texto, desfazer: desfazer && (() => { setAviso(null); desfazer(); }) }), []),
     });
     const { setLead } = uso;

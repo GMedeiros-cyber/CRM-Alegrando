@@ -9,6 +9,8 @@ export type EventoDaIa =
     | ({ tipo: "rascunho" } & Rascunho["rascunho"])
     /** Dias livres, para a Agenda marcar no calendário. */
     | { tipo: "dias"; dias: string[] }
+    /** Passos do roteiro, para Tarefas marcar na grade de Escolas. */
+    | { tipo: "roteiro"; passos: string[] }
     /** Onde a conversa ficou guardada. `null` = respondeu, mas não deu para guardar. */
     | { tipo: "conversa"; id: string | null }
     | { tipo: "erro"; texto: string }

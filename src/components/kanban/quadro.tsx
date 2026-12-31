@@ -15,7 +15,7 @@ import { Aviso } from "@/components/ui/aviso";
 import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
 import { isGooglePickerOpen } from "@/components/emails/drive-picker-button";
 import { getEncerrados, moverLead } from "@/lib/actions/kanban";
-import { getUsersList } from "@/lib/actions/tasks";
+import { getUsersList } from "@/lib/actions/tarefas";
 import type { TaskItem } from "@/lib/ficha";
 import { nomeDaEtapa } from "@/lib/previa-conversa";
 import { buscaNoQuadro, corDaFase, DIAS_LIMITE_PADRAO, ehFase, FASES, ordemDoQuadro, passaNoFiltro, type EtapaDoQuadro, type FaseId, type FiltroDoQuadro, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
