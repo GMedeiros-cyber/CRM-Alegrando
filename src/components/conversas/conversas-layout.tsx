@@ -58,6 +58,8 @@ import { listLeadsWithUnreadEmail } from "@/lib/actions/emails";
 import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
 import { pegarRascunhoDaIa } from "@/lib/rascunho-da-ia";
 import { CANAL_ATIVO } from "@/lib/canal";
+import { PergunteAqui } from "@/components/assistente/pergunte";
+import { useIa, useTelaDoAssistente } from "@/components/assistente/provedor";
 import { useMidia } from "@/hooks/useMidia";
 import { isGooglePickerOpen } from "@/components/emails/drive-picker-button";
 
@@ -91,13 +93,14 @@ function porNome(a: ClienteListItem, b: ClienteListItem, invertido = false): num
 }
 
 interface ListaVaziaProps {
+    children?: React.ReactNode;
     titulo: string;
     texto: string;
     acao?: { rotulo: string; aoClicar: () => void };
     centro?: boolean;
 }
 
-function ListaVazia({ titulo, texto, acao, centro }: ListaVaziaProps) {
+function ListaVazia({ titulo, texto, acao, centro, children }: ListaVaziaProps) {
     return (
         <div className={cn("flex flex-col items-center px-6 py-14 text-center", centro && "flex-1 justify-center")}>
             <p className="font-titulo text-[16px] font-semibold text-[#171614] dark:text-white">{titulo}</p>
@@ -111,6 +114,7 @@ function ListaVazia({ titulo, texto, acao, centro }: ListaVaziaProps) {
                     {acao.rotulo}
                 </button>
             )}
+            {children}
         </div>
     );
 }
@@ -1694,6 +1698,35 @@ export function ConversasLayout() {
 
     const buscaPorNumero = searchTerm.replace(/\D/g, "").length >= 3;
     const temRecorte = !!searchTerm || iaFiltro !== "todos" || tipoFiltro !== "todos" || labelFiltro.length > 0;
+    // A ficha cede o lugar ao Assistente e volta como estava quando ele fecha.
+    const { aberta: iaAberta, fechar: fecharIa } = useIa();
+    const fichaRecolhida = detailsCollapsed || iaAberta;
+    useTelaDoAssistente({
+        lead: cliente && !isGroupTelefone(cliente.telefone) ? { telefone: cliente.telefone, nome: cliente.nome || cliente.telefone } : null,
+        onMudou: () => {
+            clientesListCache.current.clear();
+            agendamentosCache.current = null;
+            void loadList();
+            if (selectedTelefone) void loadCliente(selectedTelefone, selectedCanal);
+        },
+        onAbrir: () => setMobileDetailsOpen(false),
+        onTelefone: (telefone) => void handleSelectCliente(telefone, CANAL_ATIVO),
+        onRascunho: (r) => {
+            // O que a pessoa já tinha escrito fica: o texto novo entra embaixo.
+            const junto = (atual: string) => (atual.trim() ? `${atual.trimEnd()}\n\n${r.texto}` : r.texto);
+            if (r.telefone === selectedTelefone) {
+                if (editandoMsg || attachments.length) return false;
+                setChatMessage(junto);
+                if (!celular) chatInputRef.current?.focus();
+            } else {
+                const antes = rascunhos.current.get(r.telefone);
+                rascunhos.current.set(r.telefone, { anexos: [], audio: null, resposta: null, ...antes, texto: junto(antes?.texto ?? "") });
+                void handleSelectCliente(r.telefone, CANAL_ATIVO);
+            }
+            return true;
+        },
+    });
+
     const vazio: ListaVaziaProps = temRecorte
         ? {
             titulo: "Nada encontrado",
@@ -1820,7 +1853,7 @@ export function ConversasLayout() {
                     </div>
                 )}
                 {!selectedTelefone ? (
-                    <ListaVazia titulo="Escolha uma conversa" texto="As mensagens e a ficha do cliente aparecem aqui." centro />
+                    <ListaVazia titulo="Escolha uma conversa" texto="As mensagens e a ficha do cliente aparecem aqui." centro><PergunteAqui className="mt-6 w-[320px] max-w-full" /></ListaVazia>
                 ) : loadingCliente ? (
                     <div className="flex flex-1 items-center justify-center" role="status" aria-label="Carregando a conversa">
                         <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
@@ -1843,8 +1876,8 @@ export function ConversasLayout() {
                             jade={cliente.iaAtiva}
                             onJade={handleToggleIA}
                             onVoltar={() => setMobileView("list")}
-                            fichaAberta={larga && !detailsCollapsed}
-                            onFicha={() => (larga ? setDetailsCollapsed(false) : setMobileDetailsOpen(true))}
+                            fichaAberta={larga && !fichaRecolhida}
+                            onFicha={() => { if (!larga) { setMobileDetailsOpen(true); return; } if (iaAberta) fecharIa(false); setDetailsCollapsed(false); }}
                         />
 
                         <ChatWindow
@@ -1921,10 +1954,10 @@ export function ConversasLayout() {
             {larga && (
                 <aside
                     aria-label="Ficha do lead"
-                    inert={detailsCollapsed}
+                    inert={fichaRecolhida}
                     className={cn(
                         "shrink-0 overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none",
-                        detailsCollapsed ? "w-0" : selectedTelefone && "w-[320px] min-[1400px]:w-[348px]",
+                        fichaRecolhida ? "w-0" : selectedTelefone && "w-[320px] min-[1400px]:w-[348px]",
                         !selectedTelefone && "w-0",
                     )}
                 >

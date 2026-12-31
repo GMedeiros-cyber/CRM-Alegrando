@@ -23,6 +23,7 @@ Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --v
 
 - Mapa do que ele lê e muda: `docs/ia-kanban.md`. Código em `src/lib/ia`.
 - O modelo só chama `usar` (`executar.ts`). Mudança vira pedido em `ia_acoes` e só roda no clique da pessoa. Nunca dê ao modelo SQL, a service key ou o caminho do `confirmar`.
+- O painel é um só, no layout. Tela nova usa `useTelaDoAssistente` e põe as perguntas em `src/components/assistente/sugestoes.ts`.
 - O que ele sabe da Alegrando fica em `ia_conhecimento` e é consultado, nunca posto no prompt. Regra da equipe só entra com o clique da pessoa.
 - Função nova: entra em `src/lib/ia`, no mapa e em `testes/funcoes`. O teste acusa função sem teste ou fora do mapa. Só elas: `npm run testar -- ia`.
 

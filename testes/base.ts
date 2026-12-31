@@ -116,7 +116,6 @@ export const test = base.extend<{ c: Conversas; erros: { permitir: (r: RegExp) =
         await page.context().route(FORA, (r) => r.abort());
         // WebGL travou o Chrome do Windows por mais de 10 s (liquid-glass/README.md).
         // O convite do Assistente aparece uma vez por dia e cobriria os cartões. O cenário dele limpa isto.
-        await page.addInitScript(() => { if (!sessionStorage.getItem("com-convite")) localStorage.setItem("crm_ia_balao", new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })); });
         await page.addInitScript(() => {
             const original = HTMLCanvasElement.prototype.getContext;
             HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {

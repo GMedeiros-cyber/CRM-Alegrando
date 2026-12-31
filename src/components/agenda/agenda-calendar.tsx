@@ -232,6 +232,13 @@ export function AgendaCalendar({ onEventsChange }: AgendaCalendarProps) {
         }
     }, [onEventsChange]);
 
+    // O Assistente apagou um agendamento: o calendário precisa saber.
+    useEffect(() => {
+        const reler = () => void loadEvents();
+        window.addEventListener("agenda:reler", reler);
+        return () => window.removeEventListener("agenda:reler", reler);
+    }, [loadEvents]);
+
     const loadClientes = useCallback(async () => {
         // Idempotente: uma vez carregado por sessão do componente, reusa.
         if (clientesLoadedRef.current) return;

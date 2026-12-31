@@ -6,14 +6,20 @@ const LEAD = (n: number) => id("c", n + 1), ETAPA = (n: number) => id("b", n);
 const mover = (n: number, porque = "escreveu que a direção aprovou"): [string, object] => ["mover_lead", { lead_id: LEAD(n), etapa_id: ETAPA(2), porque }];
 const etapaDe = async (n: number) => (await mundo.lead(TEL(n)))!.kanban_column_id;
 
+/** No celular o botão da seção não cabe: quem chama é o do meio do menu. */
+const telaLarga = (p: Page) => (p.viewportSize()?.width ?? 1440) >= 768;
+
 class Assistente {
     constructor(readonly page: Page) {}
     async quadro() { await this.page.goto("/kanban"); await expect(this.page.locator("[data-cartao]").first()).toBeVisible(); }
     get painel() { return this.page.getByRole("complementary", { name: "Assistente" }).or(this.page.getByRole("dialog", { name: "Assistente" })); }
     get conversa() { return this.painel.getByRole("log"); }
     get caixa() { return this.painel.getByRole("textbox", { name: "Pergunta para o assistente" }); }
+    /** O botão da seção, com o texto que gira. O do menu se chama só "Assistente". */
+    get chamar() { return this.page.getByRole("button", { name: /^Perguntar ao assistente: / }); }
+    get menu() { return this.page.getByRole("button", { name: "Assistente", exact: true }); }
     cartao(n: number) { return this.page.getByRole("article", { name: `Colégio Exemplo ${n}`, exact: true }); }
-    async abrir() { await this.quadro(); await this.page.getByRole("button", { name: "Perguntar ao assistente", exact: true }).click(); await expect(this.caixa).toBeVisible(); }
+    async abrir() { await this.quadro(); await (telaLarga(this.page) ? this.chamar : this.menu).click(); await expect(this.caixa).toBeVisible(); }
     async perguntar(t: string) { await this.caixa.fill(t); await this.caixa.press("Enter"); }
     botao(nome: string | RegExp) { return this.painel.getByRole("button", { name: nome }); }
     aviso(t: string | RegExp) { return this.page.locator("[role=status]").filter({ hasText: t }); }
@@ -23,7 +29,8 @@ test("organizar o quadro: confere, desmarca um, aplica e desfaz tudo", async ({ 
     const a = new Assistente(page);
     await a.quadro();
     await mundo.roteiro({ funcoes: [["ver_resumo", {}], ["ver_quadro", {}]] }, { funcoes: [["ver_conversa", { lead_id: LEAD(0) }]] }, { funcoes: [mover(0), mover(9, "o contrato já foi assinado"), mover(12)] }, { texto: "Encontrei **3 leads** que já podem avançar." });
-    await page.getByRole("button", { name: "Organizar quadro" }).click();
+    await a.menu.click();
+    await a.botao("Organizar meu quadro").click();
     await expect(a.conversa.getByText("Encontrei 3 leads que já podem avançar.")).toBeVisible();
     await expect(a.conversa.getByText("Novo contato → Negociação")).toHaveCount(3);
     await expect(a.conversa.getByText("o contrato já foi assinado")).toBeVisible();
@@ -150,21 +157,171 @@ test("parar a resposta no meio libera a próxima pergunta", async ({ page }) => 
     await expect(a.conversa.getByText("Tarde demais")).toHaveCount(0);
 });
 
-test("convite aparece uma vez por dia e não gasta nada até o clique", async ({ page }) => {
+test("o texto do botão gira, para no mouse e não gasta nada até a pergunta", async ({ page }) => {
     const a = new Assistente(page);
-    await page.goto("/kanban");
-    await page.evaluate(() => { sessionStorage.setItem("com-convite", "1"); localStorage.removeItem("crm_ia_balao"); });
-    await page.reload();
-    const convite = a.aviso("leads pedem atenção");
-    await expect(convite).toBeVisible({ timeout: 15_000 });
+    await a.quadro();
+    // Começa pelo que o quadro sabe agora.
+    await expect(a.chamar).toHaveAccessibleName(/leads? esperam? resposta/);
+    const nome = () => a.chamar.getAttribute("aria-label");
+    const primeiro = await nome();
+    await expect.poll(nome, { timeout: 10_000 }).not.toBe(primeiro);
+    await a.chamar.hover();
+    const parado = await nome();
+    await page.waitForTimeout(5000);
+    expect(await nome()).toBe(parado);
     expect(await mundo.pedidosDaIa()).toEqual([]);
-    await mundo.roteiro({ texto: "O quadro está em dia." });
-    await convite.getByRole("button", { name: "Ver sugestões" }).click();
-    await expect(a.conversa.getByText("O quadro está em dia.")).toBeVisible();
-    await page.reload();
-    await expect(page.locator("[data-cartao]").first()).toBeVisible();
-    await page.waitForTimeout(4500);
-    await expect(convite).toHaveCount(0);
+    // A pergunta que estava no botão vem em primeiro, para confirmar com um clique.
+    await a.chamar.click();
+    await expect(a.chamar).toHaveCount(0);
+    await expect(a.conversa.getByRole("button").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(a.painel).toHaveCount(0);
+    await expect(a.chamar).toBeVisible();
+});
+
+test("quem pede menos movimento vê o texto parado", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const a = new Assistente(page);
+    await a.quadro();
+    const antes = await a.chamar.getAttribute("aria-label");
+    await page.waitForTimeout(5000);
+    expect(await a.chamar.getAttribute("aria-label")).toBe(antes);
+});
+
+test("aparece em todas as seções e a conversa continua de uma para outra", async ({ page }) => {
+    test.setTimeout(150_000);
+    const a = new Assistente(page);
+    await a.abrir();
+    await mundo.roteiro({ texto: "Comece pelo Colégio Sol." });
+    await a.perguntar("O que fazer hoje?");
+    await expect(a.conversa.getByText("Comece pelo Colégio Sol.")).toBeVisible();
+    const menu = page.getByRole("navigation", { name: "Menu principal" });
+    for (const [tela, rota] of [["Dashboard", "dashboard"], ["Agenda", "agenda"], ["Tarefas", "tarefas"], ["E-mails", "emails"], ["Modelos", "modelos"], ["Configurações", "configuracoes"]]) {
+        await menu.getByRole("link", { name: tela }).click();
+        await expect(page).toHaveURL(new RegExp(`/${rota}`), { timeout: 30_000 });
+        await expect(a.conversa.getByText("Comece pelo Colégio Sol.")).toBeVisible();
+        await a.botao("Fechar o assistente").click();
+        await expect(a.chamar).toBeVisible();
+        await semRolagemLateral(page);
+        await a.menu.click();
+    }
+    // A tela vai junto com a pergunta.
+    await mundo.roteiro({ texto: "Certo." });
+    await a.perguntar("E aqui?");
+    await expect(a.conversa.getByText("Certo.")).toBeVisible();
+    expect(JSON.stringify((await mundo.pedidosDaIa()).at(-1)!.input)).toContain("está na tela Configurações");
+});
+
+test("em Conversas: fala do lead aberto, a ficha dá lugar e o texto entra na caixa sem apagar o que havia", async ({ page }) => {
+    const a = new Assistente(page), caixa = page.getByRole("textbox", { name: "Mensagem", exact: true }), ficha = page.getByRole("complementary", { name: "Ficha do lead" });
+    await page.goto(`/conversas?canal=alegrando&telefone=${TEL(9)}`);
+    await expect(ficha.getByRole("tab").first()).toBeVisible();
+    await caixa.fill("Oi, Bia!");
+    await a.chamar.click();
+    await expect(a.painel.getByText("O que você quer saber sobre Colégio Exemplo 9?")).toBeVisible();
+    await expect(ficha).toHaveAttribute("inert", "");
+    await mundo.roteiro({ funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), texto: "Mando o roteiro hoje." }]] }, { texto: "Pronto." });
+    await a.botao("Escrever uma resposta").click();
+    await a.botao("Usar na conversa").click();
+    await expect(caixa).toHaveValue("Oi, Bia!\n\nMando o roteiro hoje.");
+    expect(JSON.stringify((await mundo.pedidosDaIa())[0].input)).toContain(LEAD(9));
+    expect(await mundo.whatsapp()).toEqual([]);
+    await page.getByRole("button", { name: "Abrir a ficha" }).click();
+    await expect(a.painel).toHaveCount(0);
+    await expect(ficha).not.toHaveAttribute("inert", "");
+});
+
+test("histórico: reabre, continua a mesma conversa, procura e exclui uma ou todas", async ({ page }) => {
+    const a = new Assistente(page);
+    await a.abrir();
+    for (const [p, r] of [["Quem está esfriando?", "Só o Colégio Sol."], ["Ideia para as férias", "Um post sobre colônia de férias."]]) {
+        await mundo.roteiro({ texto: r });
+        await a.perguntar(p);
+        await expect(a.conversa.getByText(r)).toBeVisible();
+        await expect(a.botao("Parar a resposta")).toHaveCount(0);
+        await a.botao("Nova conversa").click();
+    }
+    await a.botao("Histórico").click();
+    const lista = a.painel.getByRole("region", { name: "Hoje" });
+    await expect(lista.getByRole("listitem")).toHaveCount(2);
+    await a.painel.getByRole("textbox", { name: "Procurar nas conversas" }).fill("COLONIA");
+    await expect(lista.getByRole("listitem")).toHaveCount(1);
+    await a.painel.getByRole("textbox", { name: "Procurar nas conversas" }).fill("");
+    await lista.getByRole("button", { name: /^Quem está esfriando/ }).click();
+    await expect(a.conversa.getByText("Só o Colégio Sol.")).toBeVisible();
+    await mundo.roteiro({ texto: "Mande uma mensagem hoje." });
+    await a.perguntar("E o que faço?");
+    await expect(a.conversa.getByText("Mande uma mensagem hoje.")).toBeVisible();
+    expect(await mundo.tabela("ia_conversas")).toHaveLength(2);
+    // Excluir pede confirmação, e Cancelar não apaga.
+    await a.botao("Histórico").click();
+    await a.botao("Excluir a conversa Ideia para as férias").click();
+    await a.botao("Cancelar").click();
+    await expect(lista.getByRole("listitem")).toHaveCount(2);
+    await a.botao("Excluir a conversa Ideia para as férias").click();
+    await a.painel.getByRole("group", { name: "Excluir esta conversa?" }).getByRole("button", { name: "Excluir" }).click();
+    await expect(lista.getByRole("listitem")).toHaveCount(1);
+    await expect.poll(async () => (await mundo.tabela("ia_conversas")).length).toBe(1);
+    // Banco fora: avisa e a conversa continua na lista.
+    await mundo.regras({ quebrar: ["DELETE ia_conversas"] });
+    await a.botao("Excluir todas").click();
+    await a.painel.getByRole("group", { name: /^Excluir todas/ }).getByRole("button", { name: "Excluir todas" }).click();
+    await expect(a.painel.getByRole("alert")).toContainText("Não deu para apagar o histórico.");
+    await mundo.regras({ quebrar: [] });
+    await a.botao("Excluir todas").click();
+    await a.painel.getByRole("group", { name: /^Excluir todas/ }).getByRole("button", { name: "Excluir todas" }).click();
+    await expect(a.painel.getByText("Suas conversas com o assistente ficam aqui.")).toBeVisible();
+    expect(await mundo.tabela("ia_mensagens")).toEqual([]);
+    // A que estava aberta também saiu da tela.
+    await a.botao("Histórico").click();
+    await expect(a.painel.getByText("Como posso ajudar no quadro?")).toBeVisible();
+});
+
+test("aprende uma regra na conversa e a pessoa corrige e esquece na lista", async ({ page }) => {
+    const a = new Assistente(page), regra = "O ônibus só é reservado depois de 30 alunos confirmados.";
+    await a.abrir();
+    await mundo.roteiro({ funcoes: [["guardar_aprendizado", { assunto: "Reserva de ônibus", regra }]] }, { texto: "Entendi." });
+    await a.perguntar("A gente só reserva o ônibus com 30 confirmados");
+    await expect(a.conversa.getByText(`Guardar para toda a equipe: ${regra}`)).toBeVisible();
+    expect((await mundo.tabela("ia_conhecimento")).filter((l) => l.tipo === "aprendido")).toEqual([]);
+    await a.botao("Aplicar mudança").click();
+    await expect(a.conversa.getByText("Feito", { exact: true })).toBeVisible();
+    await a.botao("O que eu sei").click();
+    await expect(a.painel.getByText(regra)).toBeVisible();
+    await expect(a.painel.getByText("2 passeios, de Configurações")).toBeVisible();
+    await a.botao(`Corrigir: ${regra}`).click();
+    await a.painel.getByRole("textbox", { name: "Regra" }).fill("O ônibus só é reservado depois de 25 alunos confirmados.");
+    await a.botao("Guardar").click();
+    await expect(a.painel.getByText("Regra corrigida.")).toBeVisible();
+    await a.botao(/^Esquecer: .*25 alunos/).click();
+    await a.painel.getByRole("group", { name: "Esquecer esta regra?" }).getByRole("button", { name: "Esquecer" }).click();
+    await expect(a.painel.getByText("Regra esquecida.")).toBeVisible();
+    expect((await mundo.tabela("ia_conhecimento")).filter((l) => l.tipo === "aprendido")).toEqual([]);
+});
+
+test("material: lê o arquivo, a pessoa confere, guarda e apaga; erro não perde o texto", async ({ page }) => {
+    const a = new Assistente(page);
+    await a.abrir();
+    await a.botao("O que eu sei").click();
+    await expect(a.botao("Enviar arquivo")).toBeVisible();
+    const enviar = (name: string, mimeType: string, buffer: Buffer) => a.painel.locator("input[type=file]").setInputFiles({ name, mimeType, buffer });
+    await enviar("grande.pdf", "application/pdf", Buffer.alloc(3.2 * 1024 * 1024));
+    await expect(a.painel.getByRole("alert")).toContainText("3 MB");
+    await enviar("politica_de_cancelamento.txt", "text/plain", Buffer.from("## Cancelamento\nAté 30 dias antes, devolvemos 80% do valor."));
+    await expect(a.painel.getByRole("textbox", { name: "Nome do material" })).toHaveValue("politica de cancelamento");
+    await expect(a.painel.getByRole("textbox", { name: "Texto do material" })).toHaveValue(/devolvemos 80%/);
+    await a.painel.getByRole("textbox", { name: "Nome do material" }).fill("Política de cancelamento");
+    await mundo.regras({ quebrar: ["POST ia_materiais"] });
+    await a.botao("Guardar").click();
+    await expect(a.painel.getByRole("alert")).toContainText("não foi guardado");
+    await expect(a.painel.getByRole("textbox", { name: "Texto do material" })).toHaveValue(/devolvemos 80%/);
+    await mundo.regras({ quebrar: [] });
+    await a.botao("Guardar").click();
+    await expect(a.painel.getByText("Material guardado.")).toBeVisible();
+    await a.botao("Apagar Política de cancelamento").click();
+    await a.painel.getByRole("group", { name: /^Apagar Política/ }).getByRole("button", { name: "Apagar" }).click();
+    await expect(a.painel.getByText("Material apagado.")).toBeVisible();
+    expect(await mundo.tabela("ia_materiais")).toEqual([]);
 });
 
 test("a rota recusa pergunta torta sem chamar a OpenAI", async ({ page, erros }) => {
@@ -199,9 +356,45 @@ for (const [w, h] of [[320, 640], [375, 812], [768, 1024], [1024, 768], [1440, 9
         for (const n of await a.painel.getByRole("region", { name: "Mudanças para conferir" }).getByText(/^(Colégio Exemplo 0|Centro Educacional.*)$/).all()) expect(await n.evaluate((e) => getComputedStyle(e).color)).toBe("rgb(255, 255, 255)");
         await a.conversa.evaluate((e) => { e.scrollTop = 0; });
         await foto("inicio");
+        await mundo.inserir("ia_conhecimento", { tipo: "aprendido", origem_id: "r1", titulo: "Ônibus", conteudo: "O ônibus só é reservado depois de 30 alunos confirmados, e a escola precisa mandar a lista até 10 dias antes.", criado_por_nome: "Gabriel" });
+        await mundo.inserir("ia_materiais", { titulo: "Política de cancelamento e remarcação de passeios com chuva forte", conteudo: "x", criado_por_nome: "Gabriel" });
+        for (const [nome, espera] of [["O que eu sei", "Aprendido com a equipe"], ["Histórico", "Excluir todas"]] as const) {
+            await a.botao(nome).click();
+            await expect(a.painel.getByText(espera)).toBeVisible();
+            await semRolagemLateral(page);
+            await foto(nome === "Histórico" ? "historico" : "saber");
+        }
+        await a.botao("Excluir todas").click();
+        await page.waitForTimeout(400);
+        await foto("excluir");
         await a.painel.getByRole("button", { name: "Fechar o assistente" }).click();
         await expect(a.painel).toHaveCount(0);
         await page.waitForTimeout(400);
         await foto("quadro");
+    });
+}
+
+for (const [w, h] of [[375, 812], [768, 1024], [1024, 768], [1280, 800], [1440, 900]] as const) for (const tema of ["claro", "escuro"] as const) {
+    test(`seções em ${w}px ${tema}: o botão e o painel cabem`, async ({ page }) => {
+        test.setTimeout(150_000);
+        await page.setViewportSize({ width: w, height: h });
+        if (tema === "escuro") await mundo.mudar("users", id("8", 1), { theme: "dark" });
+        const a = new Assistente(page);
+        for (const rota of ["dashboard", `conversas?canal=alegrando&telefone=${TEL(9)}`, "agenda", "tarefas", "modelos", "configuracoes"]) {
+            await page.goto(`/${rota}`);
+            const chamar = telaLarga(page) || rota.startsWith("conversas") ? a.chamar : a.menu;
+            await expect(chamar).toBeVisible({ timeout: 20_000 });
+            await page.waitForTimeout(700);
+            await semRolagemLateral(page);
+            const b = (await chamar.boundingBox())!;
+            expect(b.height >= 40 && b.width >= 40 && b.x >= 0 && b.x + b.width <= w, `${rota}: botão inteiro na tela`).toBe(true);
+            const foto = (n: string) => page.screenshot({ path: `testes/resultado/telas/secao-${rota.split("?")[0]}-${n}-${w}-${tema}.png` });
+            await foto("botao");
+            await chamar.click();
+            await expect(a.caixa).toBeVisible();
+            await page.waitForTimeout(400);
+            await semRolagemLateral(page);
+            await foto("aberta");
+        }
     });
 }

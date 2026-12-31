@@ -46,7 +46,7 @@ export const Etapa = memo(function Etapa({ etapa, leads, total, pessoas, agora, 
 
     if (sozinha) {
         return (
-            <section aria-label={nome} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3.5 pb-24 pt-2.5">
+            <section aria-label={nome} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3.5 pb-4 pt-2.5">
                 {leads.map((l) => <Cartao key={l.id} lead={l} diasLimite={etapa.diasLimite} agora={agora} atendente={pessoas.get(l.atendenteId ?? "")} aberto={aberto === l.id} sugerido={sugeridos.has(l.id)} {...acoes} />)}
                 {leads.length === 0 && <p className="py-10 text-center text-[13px] text-[#676057] dark:text-[#a3b0c4]">{nada}</p>}
                 {children}
@@ -76,7 +76,7 @@ export const Etapa = memo(function Etapa({ etapa, leads, total, pessoas, agora, 
             {!vazia && (
                 <>
                     <p className="shrink-0 pb-2.5 pl-[34px] text-[12.5px] font-semibold tabular-nums text-[#676057] dark:text-[#a3b0c4]">{valor > 0 ? reais(valor) : "Sem valor ainda"}</p>
-                    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain px-2 pb-24 [scrollbar-width:none]">
+                    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain px-2 pb-3 [scrollbar-width:none]">
                         {leads.map((l) => <Arrastavel key={l.id} lead={l} diasLimite={etapa.diasLimite} agora={agora} atendente={pessoas.get(l.atendenteId ?? "")} aberto={aberto === l.id} sugerido={sugeridos.has(l.id)} {...acoes} />)}
                         {leads.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-[#676057] dark:text-[#a3b0c4]">{nada}</p>}
                         {children}

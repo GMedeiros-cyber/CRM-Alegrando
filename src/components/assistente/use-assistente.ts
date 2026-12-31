@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { confirmarAcoesDaIa, desfazerAcaoDaIa, recusarAcoesDaIa } from "@/lib/actions/ia";
+import { abrirConversaDaIa, confirmarAcoesDaIa, desfazerAcaoDaIa, recusarAcoesDaIa } from "@/lib/actions/ia";
 import type { Acao, EventoDaIa, FalaDaConversa, Secao } from "@/lib/ia/eventos";
 
 export type Rascunho = { leadId: string; telefone: string; nome: string; texto: string };
@@ -9,7 +9,8 @@ export type Fala =
     | { id: number; de: "pessoa"; texto: string }
     | { id: number; de: "assistente"; texto: string; acoes: Acao[]; rascunhos: Rascunho[]; passo: string | null; erro: string | null };
 type Resposta = Extract<Fala, { de: "assistente" }>;
-export type LeadDaPergunta = { id: string; nome: string };
+/** O Kanban conhece o lead pelo id; Conversas, pelo telefone. */
+export type LeadDaPergunta = { id?: string; telefone?: string; nome: string };
 
 const SEM_REDE = "Confira a internet e tente de novo.";
 /** De dez em dez: cinquenta mudanças numa ida só passariam do tempo do servidor. */
@@ -20,7 +21,7 @@ const POR_IDA = 10;
  * ele fecha, por exemplo ao abrir a ficha de um lead citado.
  */
 export function useAssistente({ secao, onMudou, onFeito }: {
-    secao: Secao;
+    secao: Secao | undefined;
     /** Algo mudou no banco: releia. */
     onMudou: () => void;
     onFeito: (texto: string, desfazer?: () => void) => void;
@@ -33,6 +34,8 @@ export function useAssistente({ secao, onMudou, onFeito }: {
     const proximo = useRef(1);
     const parada = useRef<AbortController | null>(null);
     const conversa = useRef<string | null>(null);
+    const [conversaId, setConversaId] = useState<string | null>(null);
+    const naConversa = useCallback((id: string | null) => { conversa.current = id; setConversaId(id); }, []);
 
     const por = useCallback((f: (l: Fala[]) => Fala[]) => { falasRef.current = f(falasRef.current); setFalas(falasRef.current); }, []);
     const naResposta = useCallback((id: number, f: (r: Resposta) => Partial<Resposta>) => por((l) => l.map((x) => (x.id === id && x.de === "assistente" ? { ...x, ...f(x) } : x))), [por]);
@@ -54,7 +57,7 @@ export function useAssistente({ secao, onMudou, onFeito }: {
             switch (e.tipo) {
                 case "texto": return { texto: r.texto + e.texto, passo: null };
                 case "passo": return { passo: e.texto };
-                case "conversa": conversa.current = e.id ?? conversa.current; return {};
+                case "conversa": return {};
                 case "acao": return { acoes: [...r.acoes, e.acao] };
                 case "rascunho": return { rascunhos: [...r.rascunhos, { leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto }] };
                 case "erro": return { erro: e.texto, passo: null };
@@ -64,7 +67,7 @@ export function useAssistente({ secao, onMudou, onFeito }: {
         try {
             const res = await fetch("/api/ia/conversa", {
                 method: "POST", headers: { "content-type": "application/json" }, signal: corte.signal,
-                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, pedidos: pedidos.slice(-20), conversaId: conversa.current, secao }),
+                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, telefone: alvo?.id ? null : (alvo?.telefone ?? null), pedidos: pedidos.slice(-20), conversaId: conversa.current, secao }),
             });
             if (!res.ok || !res.body) {
                 const r = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -76,7 +79,7 @@ export function useAssistente({ secao, onMudou, onFeito }: {
                     const { done, value } = await leitor.read();
                     const partes = (resto + (value ?? "")).split("\n");
                     resto = partes.pop()!;
-                    for (const p of partes) if (p) { const e = JSON.parse(p) as EventoDaIa; terminou ||= e.tipo === "fim" || e.tipo === "erro"; recebe(e); }
+                    for (const p of partes) if (p) { const e = JSON.parse(p) as EventoDaIa; if (e.tipo === "conversa" && e.id && !corte.signal.aborted) naConversa(e.id); terminou ||= e.tipo === "fim" || e.tipo === "erro"; recebe(e); }
                     if (done) break;
                 }
                 // O servidor passou do tempo: sem aviso, a resposta cortada pareceria inteira.
@@ -87,18 +90,29 @@ export function useAssistente({ secao, onMudou, onFeito }: {
             else recebe({ tipo: "erro", texto: `Não deu para falar com o assistente. ${SEM_REDE}` });
         }
         if (parada.current === corte) { parada.current = null; setOcupado(false); }
-    }, [lead, naResposta, por, secao]);
+    }, [lead, naConversa, naResposta, por, secao]);
 
     const parar = useCallback(() => parada.current?.abort(), []);
+    /** Sai da conversa atual. O que ficou sem decisão é recusado: ninguém veria o cartão de novo a tempo. */
     const nova = useCallback(() => {
         parada.current?.abort();
         parada.current = null;
-        conversa.current = null;
+        naConversa(null);
         setOcupado(false);
         const pendentes = falasRef.current.flatMap((f) => (f.de === "assistente" ? f.acoes.filter((a) => a.situacao === "pendente").map((a) => a.id) : []));
         for (let i = 0; i < pendentes.length; i += 50) void recusarAcoesDaIa(pendentes.slice(i, i + 50)).catch(() => { /* vencem sozinhas em uma hora */ });
         por(() => []);
-    }, [por]);
+    }, [naConversa, por]);
+    /** Reabre uma conversa do histórico. Devolve o motivo se não der. */
+    const reabrir = useCallback(async (id: string): Promise<string | null> => {
+        if (id === conversa.current) return null;
+        const r = await abrirConversaDaIa(id).catch(() => ({ ok: false as const, error: `Não deu para abrir a conversa. ${SEM_REDE}` }));
+        if (!r.ok) return r.error;
+        nova();
+        naConversa(id);
+        por(() => r.falas.map((f): Fala => (f.de === "pessoa" ? { id: proximo.current++, de: "pessoa", texto: f.texto } : { id: proximo.current++, de: "assistente", texto: f.texto, acoes: f.acoes, rascunhos: f.rascunhos, passo: null, erro: f.erro })));
+        return null;
+    }, [naConversa, nova, por]);
 
     const marcar = useCallback((ids: string[], m: Partial<Acao>) => por((l) => l.map((f) => (f.de === "assistente" ? { ...f, acoes: f.acoes.map((a) => (ids.includes(a.id) ? { ...a, ...m } : a)) } : f))), [por]);
 
@@ -151,6 +165,6 @@ export function useAssistente({ secao, onMudou, onFeito }: {
     /** Leads com mudança de etapa esperando decisão: o quadro marca cada um. */
     const sugeridos = useMemo(() => new Set(falas.flatMap((f) => (f.de === "assistente" ? f.acoes.filter((a) => a.situacao === "pendente" && a.leadId).map((a) => a.leadId!) : []))), [falas]);
 
-    return { falas, lead, setLead, ocupado, decidindo, perguntar, parar, nova, decidir, desfazer, sugeridos };
+    return { falas, lead, setLead, ocupado, decidindo, conversaId, perguntar, parar, nova, reabrir, decidir, desfazer, sugeridos };
 }
 export type UsoDoAssistente = ReturnType<typeof useAssistente>;

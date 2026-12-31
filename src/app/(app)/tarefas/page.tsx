@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { PergunteAqui } from "@/components/assistente/pergunte";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -1114,6 +1115,7 @@ export default function TarefasPage() {
                         Quadro de tarefas da equipe — crie listas e cartões livremente
                     </p>
                 </div>
+                <PergunteAqui className="ml-4 hidden w-[340px] shrink md:block" />
             </div>
 
             {loading ? (

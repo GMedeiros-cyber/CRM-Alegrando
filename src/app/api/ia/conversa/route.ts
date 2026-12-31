@@ -4,7 +4,7 @@ import { conversar } from "@/lib/ia/modelo";
 import { SECOES, type EventoDaIa } from "@/lib/ia/eventos";
 import { novoPedido } from "@/lib/ia/executar";
 import { guardarPergunta, guardarResposta } from "@/lib/ia/historico";
-import { acharLead, Recusa } from "@/lib/ia/tipos";
+import { acharLead, acharLeadPorTelefone, Recusa } from "@/lib/ia/tipos";
 
 /**
  * A pergunta da pessoa e a resposta do assistente, em pedaços.
@@ -18,6 +18,8 @@ export const maxDuration = 120;
 const corpo = z.object({
     falas: z.array(z.object({ de: z.enum(["pessoa", "assistente"]), texto: z.string().trim().min(1).max(8000) })).min(1).max(40),
     leadId: z.string().uuid().nullable().optional(),
+    /** Em Conversas a tela só tem o telefone do lead. */
+    telefone: z.string().regex(/^\d{6,20}$/).nullable().optional(),
     /** Conversa que está sendo continuada. Sem ela, começa uma nova. */
     conversaId: z.string().uuid().nullable().optional(),
     secao: z.enum(SECOES).optional(),
@@ -33,8 +35,8 @@ export async function POST(req: Request) {
     if (!lido.success) return recusa("A pergunta não chegou inteira. Tente de novo.", 400);
 
     let lead: { id: string; nome: string } | undefined;
-    if (lido.data.leadId) {
-        try { const l = await acharLead(lido.data.leadId); lead = { id: l.id, nome: l.apelido }; } catch (e) {
+    if (lido.data.leadId || lido.data.telefone) {
+        try { const l = await (lido.data.leadId ? acharLead(lido.data.leadId) : acharLeadPorTelefone(lido.data.telefone!)); lead = { id: l.id, nome: l.apelido }; } catch (e) {
             return recusa(e instanceof Recusa ? e.message : "Não deu para abrir este lead agora.", 400);
         }
     }

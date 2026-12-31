@@ -16,12 +16,14 @@ import {
     Ellipsis,
     Moon,
     Sun,
+    Sparkles,
     type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/hooks/useTheme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useIa } from "@/components/assistente/provedor";
 import { SimboloAlegrando } from "./simbolo-alegrando";
 
 type Item = { name: string; href: string; icon: LucideIcon };
@@ -41,9 +43,9 @@ const APOIO: Item[] = [
     { name: "Modelos", href: "/modelos", icon: FileText },
     { name: "Configurações", href: "/configuracoes", icon: Settings },
 ];
-/** No celular cabem quatro; o resto vai para "Mais", para nenhuma tela sumir. */
-const CELULAR = PRINCIPAL.slice(0, 4);
-const MAIS = [...PRINCIPAL.slice(4), ...APOIO];
+/** No celular cabem três ao lado do Assistente; o resto vai para "Mais", para nenhuma tela sumir. */
+const CELULAR = PRINCIPAL.slice(0, 3);
+const MAIS = [...PRINCIPAL.slice(3), ...APOIO];
 
 const ATIVO = "bg-[#FF6B2C] text-[#171614]";
 const INATIVO =
@@ -74,6 +76,7 @@ export function Sidebar() {
     const pathname = usePathname();
     const { theme, toggleTheme, isMounted } = useTheme();
     const [maisAberto, setMaisAberto] = useState(false);
+    const ia = useIa();
 
     const ativo = (item: Item) => pathname === item.href || pathname.startsWith(item.href + "/");
     const nomeDoTema = theme === "light" ? "Modo escuro" : "Modo claro";
@@ -94,6 +97,19 @@ export function Sidebar() {
         </Dica>
     );
 
+    const itemDoCelular = (item: Item) => (
+        <Link
+            key={item.href}
+            href={item.href}
+            prefetch={true}
+            aria-current={ativo(item) ? "page" : undefined}
+            className={cn("flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[18px] text-[11px] font-semibold leading-none max-[359px]:text-[10px]", FOCO, ativo(item) && ATIVO)}
+        >
+            <item.icon className="h-5 w-5 shrink-0" />
+            <span className="max-w-full truncate">{item.name}</span>
+        </Link>
+    );
+
     return (
         <>
             {/* Computador e tablet: cápsula flutuante */}
@@ -102,6 +118,21 @@ export function Sidebar() {
                     <Link href="/dashboard" aria-label="Alegrando, ir para o Dashboard" className={cn("mb-2 shrink-0 rounded-full text-[#171614] dark:text-white", FOCO)}>
                         <SimboloAlegrando className="h-11 w-11" />
                     </Link>
+
+                    <Dica nome="Assistente (Ctrl K)">
+                        <button
+                            type="button"
+                            data-abre-ia
+                            onClick={() => (ia.aberta ? ia.fechar() : ia.abrir())}
+                            aria-label="Assistente"
+                            aria-expanded={ia.aberta}
+                            aria-keyshortcuts="Control+K"
+                            className={cn(BOTAO, "mb-1.5 bg-[#171614] text-[#FF8350] hover:bg-[#2E2B27] dark:bg-[#0c1220] dark:hover:bg-[#2d3347]", ia.aberta && "ring-2 ring-[#FF6B2C] ring-offset-[3px] ring-offset-white dark:ring-offset-[#1e2536]", FOCO)}
+                        >
+                            <Sparkles className="h-5 w-5" />
+                            <span aria-hidden="true" className={NOME}>IA</span>
+                        </button>
+                    </Dica>
 
                     <nav aria-label="Menu principal" className="flex flex-col items-center gap-1">
                         {PRINCIPAL.map(itemDaCapsula)}
@@ -129,18 +160,9 @@ export function Sidebar() {
                 aria-label="Menu"
                 className="menu-celular fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-1 rounded-[24px] bg-[#171614] p-1.5 max-[359px]:gap-0 max-[359px]:p-1 text-[#C9C1B3] shadow-lg md:hidden dark:border dark:border-[#3d4a60] dark:bg-[#1e2536]"
             >
-                {CELULAR.map((item) => (
-                    <Link
-                        key={item.href}
-                        href={item.href}
-                        prefetch={true}
-                        aria-current={ativo(item) ? "page" : undefined}
-                        className={cn("flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[18px] text-[11px] font-semibold leading-none max-[359px]:text-[10px]", FOCO, ativo(item) && ATIVO)}
-                    >
-                        <item.icon className="h-5 w-5 shrink-0" />
-                        <span className="max-w-full truncate">{item.name}</span>
-                    </Link>
-                ))}
+                {CELULAR.slice(0, 2).map(itemDoCelular)}
+                <button type="button" data-abre-ia onClick={() => ia.abrir()} aria-label="Assistente" className={cn("-mt-6 flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full border-4 border-[#F6F1E7] bg-[#FF6B2C] text-[#171614] transition-colors hover:bg-[#FF8350] dark:border-[#141c2c]", FOCO)}><Sparkles className="h-6 w-6" /></button>
+                {CELULAR.slice(2).map(itemDoCelular)}
                 <Popover open={maisAberto} onOpenChange={setMaisAberto}>
                     <PopoverTrigger
                         className={cn("flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[18px] text-[11px] font-semibold leading-none max-[359px]:text-[10px]", FOCO, MAIS.some(ativo) && ATIVO)}

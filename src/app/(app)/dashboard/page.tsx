@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { PergunteAqui } from "@/components/assistente/pergunte";
+import { useTelaDoAssistente } from "@/components/assistente/provedor";
 import { MetricCard } from "@/components/dashboard/metric-card";
 
 // Lazy: Recharts (~120KB) só baixa quando o card entra em tela.
@@ -148,6 +150,10 @@ export default function DashboardPage() {
     const [loadingEventos, setLoadingEventos] = useState(true);
     const [loadingFollowups, setLoadingFollowups] = useState(true);
 
+    // Mudou algo pela IA: os números são buscados de novo.
+    const [versao, setVersao] = useState(0);
+    useTelaDoAssistente({ onMudou: () => setVersao((v) => v + 1) });
+
     const mesAtual = new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 
     useEffect(() => {
@@ -179,18 +185,21 @@ export default function DashboardPage() {
             setProximosEventos(upcoming);
             setLoadingEventos(false);
         });
-    }, []);
+    }, [versao]);
 
     return (
         <div className="space-y-8">
             {/* Header */}
-            <div className="bento-enter">
-                <h1 className="font-display text-3xl font-bold text-foreground tracking-tight">
-                    Dashboard
-                </h1>
-                <p className="text-muted-foreground mt-1">
-                    Visão geral do pipeline de vendas — Alegrando Eventos
-                </p>
+            <div className="bento-enter flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                    <h1 className="font-display text-3xl font-bold text-foreground tracking-tight">
+                        Dashboard
+                    </h1>
+                    <p className="text-muted-foreground mt-1">
+                        Visão geral do pipeline de vendas — Alegrando Eventos
+                    </p>
+                </div>
+                <PergunteAqui className="hidden w-[340px] shrink md:block" />
             </div>
 
             {/* KPI Cards Grid */}

@@ -1,3 +1,4 @@
+import { PergunteAqui } from "@/components/assistente/pergunte";
 import { lerSetting } from "@/lib/settings-leitura";
 import { CHAVES_MENSAGEM, LINK_GOOGLE_PADRAO, type ChaveMensagem } from "@/lib/mensagem-placeholders";
 import { ModelosAbas, type Aba } from "@/components/modelos/modelos-abas";
@@ -24,9 +25,12 @@ export default async function ModelosPage({ searchParams }: { searchParams: Prom
 
     return (
         <div className="space-y-6 max-w-6xl">
-            <div className="bento-enter">
-                <h1 className="text-2xl font-bold tracking-tight text-[#191918] dark:text-white">Modelos</h1>
-                <p className="text-muted-foreground mt-1">Os textos que o CRM manda e o contrato que ele gera.</p>
+            <div className="bento-enter flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                    <h1 className="text-2xl font-bold tracking-tight text-[#191918] dark:text-white">Modelos</h1>
+                    <p className="text-muted-foreground mt-1">Os textos que o CRM manda e o contrato que ele gera.</p>
+                </div>
+                <PergunteAqui className="hidden w-[340px] shrink md:block" />
             </div>
             <ModelosAbas abaInicial={(aba as Aba) ?? "mensagens"} textos={textos} linkGoogle={linkGoogle} infoContrato={infoContrato} />
         </div>

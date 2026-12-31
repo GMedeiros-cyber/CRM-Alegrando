@@ -351,6 +351,8 @@ async function openai(r, corpo) {
     const passo = ia.roteiro.shift() ?? { texto: "Sem roteiro." };
     if (passo.espera) await new Promise((ok) => setTimeout(ok, passo.espera));
     if (passo.recusa) { r.statusCode = passo.recusa[0]; r.setHeader("content-type", "application/json"); return r.end(JSON.stringify({ error: { code: passo.recusa[1], message: passo.recusa[1] } })); }
+    // Ler arquivo não usa streaming: a resposta vem inteira.
+    if (!ia.pedidos.at(-1).stream) { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: passo.texto ?? "" }] }] })); }
     r.setHeader("content-type", "text/event-stream");
     const manda = (type, resto = {}) => r.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...resto })}\n\n`);
     manda("response.created", { response: { status: "in_progress" } });

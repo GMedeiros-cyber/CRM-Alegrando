@@ -16,9 +16,8 @@ import { getUsersList } from "@/lib/actions/tasks";
 import type { TaskItem } from "@/lib/ficha";
 import { nomeDaEtapa } from "@/lib/previa-conversa";
 import { buscaNoQuadro, corDaFase, DIAS_LIMITE_PADRAO, FASES, ordemDoQuadro, passaNoFiltro, type EtapaDoQuadro, type FaseId, type FiltroDoQuadro, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
-import { Balao, Doca } from "@/components/assistente/doca";
-import { PainelDoAssistente } from "@/components/assistente/painel";
-import { useAssistente } from "@/components/assistente/use-assistente";
+import { PergunteAqui } from "@/components/assistente/pergunte";
+import { useIa, useTelaDoAssistente } from "@/components/assistente/provedor";
 import { Cartao, type Pessoa } from "./cartao";
 import { confete } from "./confete";
 import { Etapa } from "./etapa";
@@ -94,7 +93,7 @@ export function Quadro() {
     const [etapaAtual, setEtapaAtual] = useState<string | null>(null);
     const [abertoId, setAbertoId] = useState<string | null>(null);
     // Ficha e assistente dividem o mesmo lugar: abrir um fecha o outro.
-    const [iaAberta, setIaAberta] = useState(false);
+    const { aberta: iaAberta, abrir: abrirPainelDaIa, fechar: fecharIa, sugeridos } = useIa();
     const [janela, setJanela] = useState<Janela>(null);
     const [encerrados, setEncerrados] = useState<LeadDoQuadro[] | "erro" | null>(null);
     const [arrasto, setArrasto] = useState<{ tipo: "cartao" | "etapa"; id: string; sobre: string | null } | null>(null);
@@ -148,7 +147,7 @@ export function Quadro() {
         setAbertoId((a) => (a === id ? null : a));
         void acoes.current.encerrarUso(id, m);
     }, []);
-    const onAbrir = useCallback((id: string) => { setIaAberta(false); setAbertoId((a) => (a === id ? null : id)); }, []);
+    const onAbrir = useCallback((id: string) => { if (iaAberta) fecharIa(false); setAbertoId((a) => (a === id ? null : id)); }, [iaAberta, fecharIa]);
     const onPasso = useCallback((id: string) => setJanela({ tipo: "passo", leadId: id }), []);
     const onFeito = useCallback((id: string, t: TaskItem) => void acoes.current.concluirTarefa(id, t), []);
     const onMover = useCallback((id: string) => setJanela({ tipo: "mover", leadId: id }), []);
@@ -229,35 +228,28 @@ export function Quadro() {
         />
     );
 
-    const assistente = useAssistente({
-        secao: "kanban",
-        onMudou: agendarReleitura,
-        onFeito: useCallback((texto: string, desfazer?: () => void) => setAviso({ tipo: "certo", texto, desfazer: desfazer && (() => { setAviso(null); desfazer(); }) }), [setAviso]),
-    });
-    const { setLead: leadDaIa, perguntar: perguntarIa, sugeridos } = assistente;
-    const abrirIa = useCallback((sobre?: LeadDoQuadro | null) => {
-        setAbertoId(null);
-        if (sobre !== undefined) leadDaIa(sobre && { id: sobre.id, nome: nomeDoLead(sobre) });
-        setIaAberta(true);
-    }, [leadDaIa]);
+    const abrirIa = useCallback((l: LeadDoQuadro) => abrirPainelDaIa({ lead: { id: l.id, nome: nomeDoLead(l) } }), [abrirPainelDaIa]);
     const sobreLead = useRef<(id: string) => void>(() => {});
     useEffect(() => { sobreLead.current = (id) => { const l = quadro?.leads.find((x) => x.id === id); if (l) abrirIa(l); }; });
     const onPerguntar = useCallback((id: string) => sobreLead.current(id), []);
-    const organizar = () => { abrirIa(null); void perguntarIa("Organizar meu quadro", null); };
-    useEffect(() => {
-        const tecla = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); abrirIa(); } };
-        document.addEventListener("keydown", tecla);
-        return () => document.removeEventListener("keydown", tecla);
-    }, [abrirIa]);
     /** Lead citado na conversa: pode estar fora do que a tela carregou. */
     function abrirCitado(id: string) {
         if (!quadro?.leads.some((l) => l.id === id) && !listaDeEncerrados.some((l) => l.id === id)) { setAviso({ tipo: "erro", texto: "Este lead está fora do quadro agora. Procure em Encerrados ou nos parados." }); return; }
-        setIaAberta(false);
+        fecharIa(false);
         setAbertoId(id);
     }
-    const pedemAtencao = useMemo(() => (quadro?.leads ?? VAZIO).filter((l) => (["espera", "esfriando", "atrasada"] as const).some((f) => passaNoFiltro(l, f, limite(l), agora))).length, [quadro, limite, agora]);
+    useTelaDoAssistente({ onMudou: agendarReleitura, onAbrir: () => setAbertoId(null), onLead: abrirCitado });
+    /** Os alertas do quadro viram convite no botão. É conta da tela, não gasta a IA. */
+    const vivas = useMemo(() => {
+        const n = (f: FiltroDoQuadro) => (quadro?.leads ?? VAZIO).filter((l) => passaNoFiltro(l, f, limite(l), agora)).length;
+        const [espera, atrasada, esfriando] = [n("espera"), n("atrasada"), n("esfriando")];
+        return [
+            ...(espera ? [{ rotulo: espera === 1 ? "1 lead espera resposta" : `${espera} leads esperam resposta`, pergunta: "Quem espera resposta há mais tempo?" }] : []),
+            ...(atrasada ? [{ rotulo: atrasada === 1 ? "1 tarefa está atrasada" : `${atrasada} tarefas atrasadas`, pergunta: "Quais leads têm tarefa atrasada?" }] : []),
+            ...(esfriando ? [{ rotulo: esfriando === 1 ? "1 lead está esfriando" : `${esfriando} leads esfriando`, pergunta: "Quem está esfriando?" }] : []),
+        ];
+    }, [quadro, limite, agora]);
     const lado = (!!aberto || iaAberta) && larga;
-    const painelIa = <PainelDoAssistente uso={assistente} focar={!celular} onFechar={() => setIaAberta(false)} onLead={abrirCitado} />;
 
     const lateral = "md:pr-5";
     const vazio = busca || filtro || quem !== TODOS ? "Nenhum lead com este filtro." : "Nenhum lead no quadro ainda.";
@@ -307,7 +299,7 @@ export function Quadro() {
                             <Escolha rotulo="Filtrar por quem atende" valor={quem} onEscolher={setQuem} opcoes={[{ valor: TODOS, rotulo: "Toda a equipe" }, ...equipe.map((p) => ({ valor: p.id, rotulo: p.nome }))]} className="h-11 rounded-[15px] bg-white px-3.5 text-[13px] font-semibold hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:hover:bg-[#2d3347] [@media(hover:none)]:h-11" />
                         </div>
                     )}
-                    <span className="hidden flex-1 md:block" />
+                    <PergunteAqui vivas={vivas} className="ml-auto hidden min-w-11 max-w-[330px] grow basis-0 md:block" />
                 </header>
 
                 {erro && !quadro ? (
@@ -377,19 +369,8 @@ export function Quadro() {
                         )}
                     </>
                 )}
-                {quadro && !iaAberta && !arrasto && <Doca onAbrir={() => abrirIa()} onOrganizar={organizar} />}
-                {quadro && !iaAberta && !aberto && !arrasto && <Balao quantos={pedemAtencao} onVer={organizar} />}
             </div>
 
-            {larga && iaAberta && (
-                <aside aria-label="Assistente" className="w-[412px] shrink-0 p-3.5 pl-0 animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none"><div className="h-full overflow-hidden rounded-[28px] dark:ring-1 dark:ring-[#3d4a60]">{painelIa}</div></aside>
-            )}
-            <Sheet open={iaAberta && !larga} onOpenChange={setIaAberta}>
-                <SheetContent side={celular ? "bottom" : "right"} showCloseButton={false} aria-describedby={undefined} className={cn("gap-0 overflow-hidden border-0 bg-[#171614] p-0 dark:bg-[#0c1220]", celular ? "h-[calc(100dvh-48px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]")}>
-                    <SheetTitle className="sr-only">Assistente</SheetTitle>
-                    {painelIa}
-                </SheetContent>
-            </Sheet>
             {larga && aberto && (
                 <aside aria-label="Ficha do lead" className="w-[372px] shrink-0 overflow-hidden border-l border-[#E6DDCD] animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none dark:border-[#2d3347]">{painel("coluna")}</aside>
             )}

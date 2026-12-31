@@ -68,6 +68,14 @@ export async function apagarConversa(id: string): Promise<{ ok: true } | Falha> 
     return { ok: true };
 }
 
+/** Só as da pessoa. As mudanças que ela confirmou no CRM continuam registradas em `ia_acoes`. */
+export async function apagarTodasAsConversas(): Promise<{ ok: true } | Falha> {
+    const usuario = await requireAuth();
+    const { error } = await banco().from("ia_conversas").delete().eq("usuario", usuario);
+    if (error) { falhou("apagar todas", error); return { ok: false, error: "Não deu para apagar o histórico." }; }
+    return { ok: true };
+}
+
 /** O que a equipe mais pergunta nesta tela. Vazio até o costume aparecer. */
 export async function perguntasDaSecao(secao: Secao): Promise<string[]> {
     await requireAuth();

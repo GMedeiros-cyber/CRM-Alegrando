@@ -5,9 +5,11 @@ import { POST } from "@/app/api/ia/conversa/route";
 import { buscarConhecimento, conferirDeNovo, emPedacos, LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
 import type { EventoDaIa } from "@/lib/ia/eventos";
 import { FICHAS } from "@/lib/ia/fichas";
-import { abrirConversa, apagarConversa, listarConversas, perguntasDaSecao } from "@/lib/ia/historico";
+import { abrirConversa, apagarConversa, apagarTodasAsConversas, listarConversas, perguntasDaSecao } from "@/lib/ia/historico";
+import { apagarMaterial, corrigirRegra, ensinarRegra, esquecerRegra, guardarMaterial, lerArquivo, oQueEuSei } from "@/lib/ia/materiais";
 import { PROMPT } from "@/lib/ia/prompt";
-import { mundo } from "../base";
+import PizZip from "pizzip";
+import { mundo, TEL } from "../base";
 import { ciclo, decide, ler, pedir, recusa, usadas } from "./ajuda";
 import { sessao } from "./falsos";
 
@@ -169,4 +171,67 @@ test("todas as funções daqui têm teste e estão no mapa", () => {
     const nomes = [...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => f.nome), mapa = fs.readFileSync("docs/ia-kanban.md", "utf8");
     assert.deepEqual(nomes.filter((n) => !usadas.has(n)), []);
     assert.deepEqual(nomes.filter((n) => !mapa.includes(`\`${n}\``)), [], "falta no docs/ia-kanban.md");
+});
+
+// ------------------------------------------------------ a tela "O que eu sei"
+const PDF = Buffer.from("%PDF-1.4 teste").toString("base64");
+test("material enviado é achado na hora, conta na lista e some ao apagar", async () => {
+    const texto = "## Cancelamento\n\nAté 30 dias antes, devolvemos 80% do valor pago.\n\n## Chuva\n\nO passeio ao ar livre é remarcado sem custo.";
+    assert.ok((await guardarMaterial({ titulo: "Política da empresa", texto })).ok);
+    const [a] = await buscarConhecimento("cancelamento antes de 30 dias", ["material"]);
+    assert.equal(a.titulo, "Política da empresa");
+    assert.match(a.conteudo, /80%/);
+    assert.ok(!/remarcado/.test(a.conteudo), "vem só o trecho do assunto");
+    const s = await oQueEuSei();
+    assert.ok(s.ok && s.passeios === 2 && s.respostas === 2 && s.materiais.length === 1 && s.materiais[0].quem === "Gabriel");
+    assert.ok((await apagarMaterial(s.materiais[0].id)).ok);
+    assert.deepEqual(await buscarConhecimento("cancelamento", ["material"]), []);
+});
+test("material que não entrou inteiro não fica pela metade", async () => {
+    await mundo.regras({ quebrar: ["POST ia_conhecimento"] });
+    const r = await guardarMaterial({ titulo: "Política", texto: "Texto com mais de vinte letras para valer." });
+    assert.ok(!r.ok && /não foi guardado/.test(r.error));
+    assert.deepEqual(await mundo.tabela("ia_materiais"), []);
+    for (const m of [{ titulo: " ", texto: "Texto com mais de vinte letras." }, { titulo: "x", texto: "curto" }]) assert.ok(!(await guardarMaterial(m)).ok);
+});
+test("lê texto e Word sem gastar a IA; PDF passa pelo modelo; o resto é recusado", async () => {
+    const txt = await lerArquivo({ nome: "regras.txt", tipo: "text/plain", base64: Buffer.from("\uFEFFMínimo de 35 pagantes por passeio.").toString("base64") });
+    assert.ok(txt.ok && txt.texto === "Mínimo de 35 pagantes por passeio.");
+    const zip = new PizZip();
+    zip.file("word/document.xml", "<w:document><w:p><w:r><w:t>Política &amp; prazos</w:t></w:r></w:p><w:p><w:r><w:t>Até 30 dias, devolve 80%.</w:t></w:r></w:p></w:document>");
+    const doc = await lerArquivo({ nome: "politica.docx", tipo: "", base64: zip.generate({ type: "base64" }) });
+    assert.ok(doc.ok && doc.texto === "Política & prazos\nAté 30 dias, devolve 80%.");
+    assert.equal((await mundo.pedidosDaIa()).length, 0);
+    await mundo.roteiro({ texto: "## Tabela\nZoo: R$ 166,90 por aluno" });
+    const pdf = await lerArquivo({ nome: "tabela.pdf", tipo: "application/pdf", base64: PDF });
+    assert.ok(pdf.ok && /166,90/.test(pdf.texto));
+    for (const [a, erro] of [[{ nome: "a.zip", tipo: "application/zip", base64: PDF }, /Envie PDF/], [{ nome: "a.txt", tipo: "text/plain", base64: "" }, /vazio/], [{ nome: "a.docx", tipo: "", base64: PDF }, /Não consegui/], [{ nome: "a.pdf", tipo: "application/pdf", base64: Buffer.alloc(3_200_000).toString("base64") }, /3 MB/]] as const) {
+        const r = await lerArquivo(a);
+        assert.ok(!r.ok && erro.test(r.error), a.nome);
+    }
+    await mundo.roteiro({ recusa: [429, "insufficient_quota"] });
+    assert.ok(!(await lerArquivo({ nome: "tabela.pdf", tipo: "application/pdf", base64: PDF })).ok);
+});
+test("a pessoa ensina, corrige e esquece direto na tela", async () => {
+    assert.ok((await ensinarRegra(ONIBUS)).ok);
+    const s = await oQueEuSei();
+    assert.ok(s.ok && s.regras[0].texto === ONIBUS);
+    assert.ok((await corrigirRegra(s.regras[0].id, "O ônibus é reservado com 25 alunos confirmados.")).ok);
+    assert.deepEqual(await regras(), ["O ônibus é reservado com 25 alunos confirmados."]);
+    assert.ok((await esquecerRegra(s.regras[0].id)).ok);
+    assert.deepEqual(await regras(), []);
+    assert.ok(!(await corrigirRegra(s.regras[0].id, ONIBUS)).ok, "corrigir o que já saiu avisa");
+    assert.ok(!(await ensinarRegra("oi")).ok && !(await ensinarRegra("a".repeat(401))).ok);
+});
+test("apagar todas leva só as da pessoa", async () => {
+    for (const u of ["u1", "u1", "u2"]) { sessao.userId = u; await mundo.roteiro({ texto: "Ok." }); await perguntar("Quem está sem ônibus?"); }
+    sessao.userId = "u1";
+    assert.ok((await apagarTodasAsConversas()).ok);
+    assert.deepEqual((await mundo.tabela("ia_conversas")).map((c) => c.usuario), ["u2"]);
+    assert.equal((await mundo.tabela("ia_mensagens")).length, 2);
+});
+test("em Conversas o lead vai pelo telefone", async () => {
+    await mundo.roteiro({ texto: "Ok." });
+    await perguntar("O que falta para fechar?", { telefone: TEL(9), secao: "conversas" });
+    assert.match(JSON.stringify((await mundo.pedidosDaIa())[0].input), new RegExp(LEAD(9)));
 });

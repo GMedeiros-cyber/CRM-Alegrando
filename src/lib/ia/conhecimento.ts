@@ -133,21 +133,22 @@ const talvezRegra = async (id: string): Promise<Aprendido> => {
     const l = lido(await banco().from("ia_conhecimento").select("id, conteudo").eq("id", id).maybeSingle(), "a regra") as Aprendido;
     return l && { id: l.id, conteudo: l.conteudo };
 };
-async function gravarRegra(id: string, titulo: string, conteudo: string) {
+export async function gravarRegra(id: string, titulo: string, conteudo: string) {
     const usuario = await requireAuth();
     const { error } = await banco().from("ia_conhecimento").insert({ id, tipo: "aprendido", origem_id: id, titulo, conteudo, criado_por: usuario, criado_por_nome: await nomeDeQuem(usuario) });
     if (error) { console.error("[ia] aprender:", error.message); recusar("A regra não foi guardada."); }
     conferirDeNovo();
 }
-async function apagarRegra(id: string) {
+export async function apagarRegra(id: string) {
     const { error } = await banco().from("ia_conhecimento").delete().eq("id", id).eq("tipo", "aprendido");
     if (error) { console.error("[ia] esquecer:", error.message); recusar("A regra não foi apagada."); }
 }
-const porTexto = async (id: string, conteudo: string) => {
-    const { error } = await banco().from("ia_conhecimento").update({ conteudo, embedding: null, updated_at: new Date().toISOString() }).eq("id", id).eq("tipo", "aprendido");
+export async function trocarRegra(id: string, conteudo: string) {
+    const { data, error } = await banco().from("ia_conhecimento").update({ conteudo, embedding: null, updated_at: new Date().toISOString() }).eq("id", id).eq("tipo", "aprendido").select("id");
     if (error) { console.error("[ia] corrigir:", error.message); recusar("A regra não foi corrigida."); }
+    if (!data?.length) recusar("Esta regra não existe mais.");
     conferirDeNovo();
-};
+}
 
 export const MUDANCAS_DO_CONHECIMENTO = [
     mudanca({
@@ -169,8 +170,8 @@ export const MUDANCAS_DO_CONHECIMENTO = [
         esquema: z.object({ regra_id: uuid, regra }),
         ver: async (a) => { const r = await acharRegra(a.regra_id); return { alvo: r.titulo, estado: { conteudo: r.conteudo } }; },
         propor: (a, v) => (v.estado.conteudo === a.regra ? recusar("A regra já está assim.") : { resumo: `Trocar "${v.estado.conteudo}" por "${a.regra}"` }),
-        fazer: async (a) => porTexto(a.regra_id, a.regra),
-        desfazer: async (a, antes) => porTexto(a.regra_id, antes.conteudo),
+        fazer: async (a) => trocarRegra(a.regra_id, a.regra),
+        desfazer: async (a, antes) => trocarRegra(a.regra_id, antes.conteudo),
     }),
     mudanca({
         nome: "esquecer_aprendizado",

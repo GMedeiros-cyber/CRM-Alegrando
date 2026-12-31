@@ -1,15 +1,19 @@
+import { PergunteAqui } from "@/components/assistente/pergunte";
 import { Mail } from "lucide-react";
 
 export default function EmailsPage() {
     return (
         <div className="space-y-6 max-w-5xl">
-            <div className="bento-enter">
-                <h1 className="text-2xl font-bold tracking-tight text-[#191918] dark:text-white">
-                    E-mails
-                </h1>
-                <p className="text-muted-foreground mt-1">
-                    Seção em construção.
-                </p>
+            <div className="bento-enter flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                    <h1 className="text-2xl font-bold tracking-tight text-[#191918] dark:text-white">
+                        E-mails
+                    </h1>
+                    <p className="text-muted-foreground mt-1">
+                        Seção em construção.
+                    </p>
+                </div>
+                <PergunteAqui className="hidden w-[340px] shrink md:block" />
             </div>
 
             <div className="rounded-xl border border-dashed bg-muted/30 p-8 flex flex-col items-center text-center gap-3 bento-enter [animation-delay:150ms]">

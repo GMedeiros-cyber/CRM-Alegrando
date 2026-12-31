@@ -19,6 +19,8 @@ const AgendaCalendar = dynamic(
         ),
     }
 );
+import { PergunteAqui } from "@/components/assistente/pergunte";
+import { useTelaDoAssistente } from "@/components/assistente/provedor";
 import { deleteAgendamento } from "@/lib/actions/agenda";
 import type { AgendamentoEvent } from "@/lib/actions/agenda";
 import Link from "next/link";
@@ -27,6 +29,8 @@ export default function AgendaPage() {
     const searchParams = useSearchParams();
     const [events, setEvents] = useState<AgendamentoEvent[]>([]);
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    // O calendário é quem busca: mudou pela IA, ele relê.
+    useTelaDoAssistente({ onMudou: () => window.dispatchEvent(new CustomEvent("agenda:reler")) });
 
     // Auto-open event from URL param (deep link from Conversas/Dashboard)
     useEffect(() => {
@@ -100,11 +104,12 @@ export default function AgendaPage() {
                     </p>
                 </div>
 
+                <PergunteAqui className="ml-auto hidden w-[340px] shrink md:block" />
                 <button
                     onClick={() => {
                         window.dispatchEvent(new CustomEvent("agenda:create"));
                     }}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-500 text-[#191918] dark:text-white font-medium text-sm hover:bg-brand-600 transition-colors shadow-lg shadow-brand-500/25"
+                    className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-500 text-[#191918] dark:text-white font-medium text-sm hover:bg-brand-600 transition-colors shadow-lg shadow-brand-500/25"
                 >
                     <Plus className="w-4 h-4" />
                     Novo Agendamento

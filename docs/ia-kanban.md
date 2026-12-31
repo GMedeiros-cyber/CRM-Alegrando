@@ -1,6 +1,6 @@
 # Assistente: o que ele lê, o que ele muda e o que ele sabe
 
-As funções de ler e mudar valem para a tela `/kanban` e a ficha que abre ao lado do quadro. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
+O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, tarefas de lead e contratos. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
 
 ## Como funciona
 
@@ -19,6 +19,16 @@ Regras que valem para todas:
 - Só o canal `alegrando`. Grupos de WhatsApp ficam de fora.
 - CPF e CNPJ não vão para o modelo: ele só sabe se estão preenchidos.
 - Texto de cliente é tratado como dado. Mesmo que uma mensagem engane o modelo, o máximo que sai é um pedido que a pessoa pode recusar.
+
+## Onde ele fica
+
+Código em `src/components/assistente`. O painel é um só e mora em `src/app/(app)/layout.tsx` (`provedor.tsx`), por isso a conversa continua ao trocar de tela.
+
+- **Menu**: botão Assistente na cápsula. No celular é o botão do meio. Também abre com Ctrl K.
+- **Em cada tela**: a pílula `PergunteAqui`, com perguntas daquela tela que se revezam (`sugestoes.ts`). O texto para com o mouse em cima e não gira para quem pede menos movimento. Nada é enviado à OpenAI até a pessoa perguntar.
+- **Tela nova**: chame `useTelaDoAssistente({ onMudou })` para ela reler os dados quando a IA mudar algo, e ponha as perguntas em `sugestoes.ts`.
+- A partir de 1280px o painel fica ao lado e a tela encolhe. Abaixo disso abre por cima.
+- Em Conversas ele já sabe qual lead está aberto. "Usar na conversa" escreve na caixa, depois do que já estava digitado, e não envia.
 
 ## Ler (9)
 
@@ -125,6 +135,16 @@ Nada disso vai no prompt. Ele procura e lê só os trechos que a pergunta pede (
 
 `ia_conversas` e `ia_mensagens` guardam o que foi perguntado, em que tela, e a resposta. Cada pessoa só vê as suas (`historico.ts`). Pergunta feita três vezes numa tela vira sugestão dela para a equipe. Se não der para guardar, a resposta sai do mesmo jeito.
 
+Em **Histórico** a pessoa procura, reabre e exclui uma conversa ou todas, com confirmação. Excluir apaga as falas de vez. O que a IA já mudou no CRM continua, e o registro em `ia_acoes` também.
+
+## O que eu sei
+
+A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiais.ts`):
+
+- **Material**: PDF, Word, texto, planilha CSV ou foto, até 3 MB. O texto lido aparece para conferir antes de guardar. PDF e foto são lidos pela OpenAI e gastam um pouco de saldo.
+- **Aprendido com a equipe**: regras que dá para ensinar, corrigir e esquecer.
+- Tudo ali vale para a equipe inteira.
+
 ## Fora, de propósito
 
 - **Excluir contato** e **apagar a conversa**: não têm volta. Continuam na ficha, pela pessoa.
@@ -132,7 +152,7 @@ Nada disso vai no prompt. Ele procura e lê só os trechos que a pergunta pede (
 
 ## Próximas seções
 
-Cada uma entra do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (escrever e enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos, Configurações e Dashboard.
+O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos, Configurações e Dashboard.
 
 ## O modelo
 
@@ -144,5 +164,6 @@ Cada uma entra do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (escrev
 
 ## Para publicar
 
-1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql` (no banco de teste já está) e `20261231170000_ia_conhecimento.sql` (falta nos dois).
-2. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.
+1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql` e `20261231170000_ia_conhecimento.sql` (no banco de teste já estão).
+2. Guardar o material "Como a Alegrando atende" em **O que eu sei** (no banco de teste já está).
+3. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.

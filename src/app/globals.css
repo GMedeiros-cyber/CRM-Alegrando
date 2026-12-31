@@ -112,6 +112,8 @@
   /* Espaço que o menu ocupa: ao lado (cápsula) ou embaixo (celular). */
   --menu-lado: 88px;
   --menu-baixo: 0px;
+  /* Espaço que o Assistente aberto toma à direita (provedor.tsx). */
+  --ia-lado: 0px;
   --radius: 0.75rem;
   --background: #F7F7F5;
   --foreground: #191918;
@@ -175,6 +177,16 @@
 @media (hover: none) {
   :root { --menu-lado: 104px; }
 }
+
+@media (min-width: 1280px) {
+  :root[data-ia-aberta] { --ia-lado: 410px; }
+}
+
+/* O texto que troca no botão do Assistente. */
+@keyframes pergunta-entra { from { transform: translateY(100%); opacity: 0; } }
+@keyframes pergunta-sai { to { transform: translateY(-100%); opacity: 0; } }
+.pergunta-entra { animation: pergunta-entra 0.5s cubic-bezier(0.3, 0.9, 0.3, 1) both; }
+.pergunta-sai { animation: pergunta-sai 0.5s cubic-bezier(0.3, 0.9, 0.3, 1) both; }
 
 /* Celular: menu embaixo. Com uma conversa aberta ele sai e devolve o espaço,
    senão cobriria a caixa de digitar. O atributo vem de conversas-layout. */
@@ -438,6 +450,13 @@ main > div {
 }
 
 /* Toolbar */
+/* No celular os três grupos não cabem numa linha e a tela inteira rolava para o lado. */
+@media (max-width: 639px) {
+  .agenda-dark-calendar .fc-header-toolbar {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+}
 .agenda-dark-calendar .fc-toolbar-title {
   color: var(--cal-text) !important;
   font-family: var(--font-display) !important;

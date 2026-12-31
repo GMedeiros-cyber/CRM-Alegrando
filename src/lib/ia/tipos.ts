@@ -82,10 +82,13 @@ export type LinhaLead = {
     pos_passeio_enviado: boolean | null;
 };
 /** Só o canal ativo: os leads de festas continuam no banco e não podem aparecer. */
-export async function acharLead(id: string): Promise<LinhaLead & { apelido: string }> {
+export const acharLead = (id: string) => buscarLead("id", id);
+/** A tela de Conversas conhece o lead pelo telefone. */
+export const acharLeadPorTelefone = (telefone: string) => buscarLead("telefone", telefone);
+async function buscarLead(coluna: "id" | "telefone", valor: string): Promise<LinhaLead & { apelido: string }> {
     const linha = lido(await banco().from("Clientes _WhatsApp")
         .select("id, telefone, nome, ia_ativa, kanban_column_id, etapa_desde, atendente_id, fora_do_funil_em, fora_do_funil_motivo, ultimo_passeio, followup_ativo, followup_dias, followup_hora, pos_passeio_enviado")
-        .eq("id", id).eq("canal", CANAL_ATIVO).maybeSingle(), "o lead") as LinhaLead | null;
+        .eq(coluna, valor).eq("canal", CANAL_ATIVO).maybeSingle(), "o lead") as LinhaLead | null;
     if (!linha) return recusar("Este lead não existe mais.");
     const telefone = String(linha.telefone);
     if (telefone.endsWith("-group")) return recusar("Grupo de WhatsApp não entra no quadro.");

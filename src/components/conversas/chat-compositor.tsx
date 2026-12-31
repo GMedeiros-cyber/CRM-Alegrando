@@ -5,6 +5,8 @@ import { Bot, Paperclip, Pencil, Reply, SendHorizontal, Smile, X, Zap } from "lu
 import { cn } from "@/lib/utils";
 import type { DriveDestino } from "@/lib/actions/emails";
 import type { EmailAttachment } from "@/lib/types/email";
+import { PergunteAqui } from "@/components/assistente/pergunte";
+import { DO_LEAD } from "@/components/assistente/sugestoes";
 import { DrivePickerButton } from "@/components/emails/drive-picker-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AudioRecorder } from "./audio-recorder";
@@ -191,7 +193,7 @@ export function ChatCompositor(p: ChatCompositorProps) {
                             >
                                 <Zap className="h-[18px] w-[18px]" />
                             </button>
-                            <span className="flex-1" />
+                            <span className="flex min-w-0 flex-1 justify-end px-1 md:justify-center"><PergunteAqui lista={DO_LEAD} baixa className="w-[250px] min-w-10 shrink" /></span>
                             {p.texto.length > MAXIMO - 500 && <span className={cn("mr-1 text-[12px] font-semibold tabular-nums", demais ? "text-[#B3261E] dark:text-[#FF9A8F]" : "text-[#676057] dark:text-[#94a3b8]")}>{p.texto.length} de {MAXIMO}</span>}
                         </>
                     )}
