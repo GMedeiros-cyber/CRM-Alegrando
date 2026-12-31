@@ -1,6 +1,6 @@
 import { modeloDoAssistente, urlDaOpenAi } from "@/lib/openai";
 import { decididasEm, paraOModelo, usar } from "./executar";
-import type { EventoDaIa, FalaDaConversa } from "./eventos";
+import type { EventoDaIa, FalaDaConversa, Secao } from "./eventos";
 import type { Rascunho } from "./kanban-ler";
 import { contexto, PROMPT } from "./prompt";
 
@@ -21,6 +21,7 @@ const MAXIMO_POR_FUNCAO = 110_000;
 const PASSOS: Record<string, string> = {
     ver_resumo: "Olhando o quadro", ver_quadro: "Olhando os leads", ver_lead: "Lendo a ficha", ver_conversa: "Lendo as conversas", ver_encerrados: "Olhando os encerrados",
     ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", rascunhar_resposta: "Escrevendo o texto",
+    consultar_conhecimento: "Consultando o que eu sei", ver_passeios: "Olhando o catálogo", ver_como_a_equipe_responde: "Vendo como a equipe responde",
 };
 
 type Item = Record<string, unknown> & { type?: string };
@@ -90,9 +91,10 @@ async function* perguntar(input: Item[], ferramentas: Item[], ultima: boolean, s
     return itens;
 }
 
-export async function* conversar({ falas, lead, pedidoId, pedidosAntigos, sinal }: {
+export async function* conversar({ falas, lead, secao, pedidoId, pedidosAntigos, sinal }: {
     falas: FalaDaConversa[];
     lead?: { id: string; nome: string };
+    secao?: Secao;
     pedidoId: string;
     pedidosAntigos: string[];
     sinal: AbortSignal;
@@ -100,7 +102,7 @@ export async function* conversar({ falas, lead, pedidoId, pedidosAntigos, sinal 
     const ferramentas: Item[] = paraOModelo().map((f) => ({ type: "function", name: f.nome, description: f.descricao, parameters: f.parametros, strict: false }));
     const input: Item[] = [
         ...falas.map((f) => ({ role: f.de === "pessoa" ? "user" : "assistant", content: f.texto })),
-        { role: "developer", content: contexto({ agora: new Date(), lead, decididas: await decididasEm(pedidosAntigos) }) },
+        { role: "developer", content: contexto({ agora: new Date(), lead, secao, decididas: await decididasEm(pedidosAntigos) }) },
     ];
     // A última fala é a pergunta: o contexto entra antes dela.
     input.push(input.splice(-2, 1)[0]);

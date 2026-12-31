@@ -1,6 +1,6 @@
-# Assistente no Kanban: o que ele lê e o que ele muda
+# Assistente: o que ele lê, o que ele muda e o que ele sabe
 
-Vale para a tela `/kanban` e a ficha que abre ao lado do quadro. Código em `src/lib/ia`.
+As funções de ler e mudar valem para a tela `/kanban` e a ficha que abre ao lado do quadro. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
 
 ## Como funciona
 
@@ -102,6 +102,29 @@ Regras que valem para todas:
 
 A pessoa lê o texto inteiro antes. Se ele mudar em Modelos entre o pedido e o clique, não envia.
 
+## O que ele sabe da Alegrando
+
+Nada disso vai no prompt. Ele procura e lê só os trechos que a pergunta pede (RAG), então o custo não cresce com o tamanho do material.
+
+| Função | O que faz | Grava em | Desfaz |
+|---|---|---|---|
+| `consultar_conhecimento` | Procura por palavra e por significado: catálogo, respostas rápidas, materiais, regras da equipe e método de vendas e marketing | | |
+| `ver_passeios` | Nome e categoria de todos os passeios | | |
+| `ver_como_a_equipe_responde` | O que a equipe já respondeu a perguntas parecidas no WhatsApp, sem telefone nem e-mail | | |
+| `guardar_aprendizado` | Guarda uma regra que a pessoa ensinou, para a equipe toda | `ia_conhecimento` | sim |
+| `corrigir_aprendizado` | Troca o texto de uma regra | `ia_conhecimento` | sim |
+| `esquecer_aprendizado` | Apaga uma regra | `ia_conhecimento` | sim |
+
+- `ia_conhecimento` é um índice. Passeio e resposta rápida continuam nas tabelas deles, e a cópia se refaz sozinha quando mudam (confere a cada 5 minutos).
+- Regra só entra com o clique de confirmar. Mensagem de cliente nunca vira regra sozinha.
+- Vendas e marketing moram em `src/lib/ia/fichas.ts`. O prompt leva só o essencial.
+- Se a OpenAI falhar no significado, a busca por palavra continua.
+- O significado usa `text-embedding-3-small`. Trocar o modelo exige limpar a coluna `embedding`.
+
+## Conversas guardadas
+
+`ia_conversas` e `ia_mensagens` guardam o que foi perguntado, em que tela, e a resposta. Cada pessoa só vê as suas (`historico.ts`). Pergunta feita três vezes numa tela vira sugestão dela para a equipe. Se não der para guardar, a resposta sai do mesmo jeito.
+
 ## Fora, de propósito
 
 - **Excluir contato** e **apagar a conversa**: não têm volta. Continuam na ficha, pela pessoa.
@@ -121,5 +144,5 @@ Cada uma entra do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (escrev
 
 ## Para publicar
 
-1. Aplicar na produção a migration `20261231150000_ia_acoes.sql` (no banco de teste já está).
+1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql` (no banco de teste já está) e `20261231170000_ia_conhecimento.sql` (falta nos dois).
 2. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.

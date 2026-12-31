@@ -230,6 +230,7 @@ export function Quadro() {
     );
 
     const assistente = useAssistente({
+        secao: "kanban",
         onMudou: agendarReleitura,
         onFeito: useCallback((texto: string, desfazer?: () => void) => setAviso({ tipo: "certo", texto, desfazer: desfazer && (() => { setAviso(null); desfazer(); }) }), [setAviso]),
     });

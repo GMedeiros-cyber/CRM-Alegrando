@@ -1,7 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { conversar } from "@/lib/ia/modelo";
+import { SECOES, type EventoDaIa } from "@/lib/ia/eventos";
 import { novoPedido } from "@/lib/ia/executar";
+import { guardarPergunta, guardarResposta } from "@/lib/ia/historico";
 import { acharLead, Recusa } from "@/lib/ia/tipos";
 
 /**
@@ -16,6 +18,9 @@ export const maxDuration = 120;
 const corpo = z.object({
     falas: z.array(z.object({ de: z.enum(["pessoa", "assistente"]), texto: z.string().trim().min(1).max(8000) })).min(1).max(40),
     leadId: z.string().uuid().nullable().optional(),
+    /** Conversa que está sendo continuada. Sem ela, começa uma nova. */
+    conversaId: z.string().uuid().nullable().optional(),
+    secao: z.enum(SECOES).optional(),
     pedidos: z.array(z.string().uuid()).max(40).optional(),
 }).refine((c) => c.falas.at(-1)!.de === "pessoa", "A última fala precisa ser da pessoa.");
 
@@ -36,13 +41,34 @@ export async function POST(req: Request) {
 
     const pedidoId = novoPedido(), texto = new TextEncoder(), parou = new AbortController();
     req.signal.addEventListener("abort", () => parou.abort());
-    const eventos = conversar({ falas: lido.data.falas, lead, pedidoId, pedidosAntigos: lido.data.pedidos ?? [], sinal: parou.signal });
+    const { falas, secao, conversaId } = lido.data;
+    const guardada = await guardarPergunta({ conversaId, texto: falas.at(-1)!.texto, secao, leadId: lead?.id });
+    const eventos = conversar({ falas, lead, secao, pedidoId, pedidosAntigos: lido.data.pedidos ?? [], sinal: parou.signal });
+
+    /** O que vai para o histórico é o que a tela recebeu, mesmo que a pessoa pare no meio. */
+    const resposta = { texto: "", pedidoId: null as string | null, rascunhos: [] as unknown[], erro: null as string | null };
+    let salva = false;
+    const anotar = (e: EventoDaIa) => {
+        if (e.tipo === "texto") resposta.texto += e.texto;
+        else if (e.tipo === "acao") resposta.pedidoId = pedidoId;
+        else if (e.tipo === "rascunho") resposta.rascunhos.push({ leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto });
+        else if (e.tipo === "erro") resposta.erro = e.texto;
+    };
+    const salvar = async () => {
+        if (salva || !guardada) return;
+        salva = true;
+        await guardarResposta(guardada, resposta);
+    };
+    const linha = (e: EventoDaIa) => texto.encode(`${JSON.stringify(e)}\n`);
     return new Response(new ReadableStream({
+        start(c) { c.enqueue(linha({ tipo: "conversa", id: guardada })); },
         async pull(c) {
             const { done, value } = await eventos.next();
-            if (done) c.close(); else c.enqueue(texto.encode(`${JSON.stringify(value)}\n`));
+            if (done) { await salvar(); return c.close(); }
+            anotar(value);
+            c.enqueue(linha(value));
         },
         // Fechou o painel ou a aba: para de gastar na OpenAI.
-        cancel() { parou.abort(); },
+        async cancel() { parou.abort(); await salvar(); },
     }), { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
 }

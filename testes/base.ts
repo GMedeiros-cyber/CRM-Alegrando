@@ -29,6 +29,7 @@ export const mundo = {
     whatsapp: async (rota?: string) => (await pedir<Saida[]>("saidas")).filter((s) => s.para === "whatsapp" && (!rota || s.rota === rota)),
     /** O que a OpenAI de mentira vai responder, na ordem. */
     roteiro: (...passos: PassoDaIa[]) => pedir("roteiro", passos),
+    significadosDaIa: () => pedir<number>("significados-ia"),
     pedidosDaIa: () => pedir<{ model: string; store: boolean; instructions: string; input: Record<string, unknown>[]; tools: { name: string }[]; tool_choice: string }[]>("pedidos-ia"),
     consultas: () => pedir<string[]>("consultas"),
     arquivo: (chave: string, tipo: string, corpo: Buffer) => pedir("arquivo", { chave, tipo, base64: corpo.toString("base64") }),

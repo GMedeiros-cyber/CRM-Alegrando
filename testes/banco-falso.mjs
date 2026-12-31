@@ -12,7 +12,7 @@
  * aqui são imitados. Isso quem confere é `banco-de-teste.mjs`.
  */
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dados, MINUTO } from "./dados.mjs";
 
@@ -44,7 +44,7 @@ function zerar() {
     saidas = [];
     regras = { recusar: [], quebrar: [], surdo: false, lento: 0, atrasar: null };
     consultas = [];
-    ia = { roteiro: [], pedidos: [] };
+    ia = { roteiro: [], pedidos: [], significados: 0 };
 }
 zerar();
 
@@ -59,6 +59,8 @@ const PADRAO = {
     kanban_columns: () => ({ slug: null, fase: null, dias_limite: 14 }),
     respostas_rapidas: () => ({ ordem: 0, ativo: true }),
     ia_acoes: () => ({ situacao: "pendente", aviso: null, cuidado: false, antes: null, depois: null, saida: null, erro: null, decidida_em: null }),
+    ia_mensagens: () => ({ texto: "", secao: null, lead_id: null, pedido_id: null, rascunhos: [], erro: null }),
+    ia_conhecimento: () => ({ parte: 0, embedding: null, criado_por: null, criado_por_nome: null }),
     email_sends: () => ({ status: "pending", sent_at: null, error_message: null }),
 };
 const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"] };
@@ -188,6 +190,47 @@ const RPC = {
     reorder_task_lists: ({ list_ids, new_positions }) => { list_ids.forEach((id, i) => { T.task_lists.find((k) => k.id === id).position = new_positions[i]; }); return null; },
 };
 
+/**
+ * As funções de 20261231170000_ia_conhecimento.sql, em versão curta: contam
+ * palavras em comum. O SQL de verdade é provado em `conhecimento-sql.test.ts`.
+ */
+const semAcento = (t) => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const palavras = (t) => new Set((semAcento(t).match(/[a-z0-9]{3,}/g) ?? []).map((p) => p.replace(/(oes|ao|es|s)$/, "")));
+const emComum = (a, b) => { const y = palavras(b); return [...palavras(a)].filter((p) => y.has(p)).length; };
+const marca = (l) => createHash("md5").update(`${l.titulo}\n${l.conteudo}`).digest("hex");
+Object.assign(RPC, {
+    ia_conhecimento_sincronizar({ p_metodos = [] }) {
+        const fonte = [
+            ...T.documents.map((d) => ({ tipo: "passeio", origem_id: String(d.id), titulo: d.tipo_passeio, conteudo: d.content })),
+            ...T.respostas_rapidas.filter((r) => r.ativo).map((r) => ({ tipo: "resposta", origem_id: r.id, titulo: r.titulo, conteudo: r.conteudo })),
+            ...p_metodos.map((m) => ({ tipo: "metodo", origem_id: m.id, titulo: m.titulo, conteudo: m.conteudo })),
+        ];
+        const acha = (f) => (l) => l.tipo === f.tipo && l.origem_id === f.origem_id;
+        T.ia_conhecimento = T.ia_conhecimento.filter((l) => ["material", "aprendido"].includes(l.tipo) || fonte.some(acha(l)));
+        for (const f of fonte) {
+            const l = T.ia_conhecimento.find(acha(f));
+            if (!l) inserir("ia_conhecimento", { ...f, marca: marca(f) }, { avisa: false });
+            else if (marca(l) !== marca(f)) Object.assign(l, f, { marca: marca(f), embedding: null });
+        }
+        return T.ia_conhecimento.filter((l) => !l.embedding).length;
+    },
+    ia_conhecimento_indexar: ({ p_itens }) => p_itens.filter((i) => { const l = T.ia_conhecimento.find((x) => x.id === i.id && marca(x) === i.marca); if (l) l.embedding = i.embedding; return !!l; }).length,
+    ia_buscar_conhecimento: ({ p_texto, p_tipos, p_quantos }) => T.ia_conhecimento.filter((l) => !p_tipos || p_tipos.includes(l.tipo))
+        .map((l) => ({ ...l, embedding: undefined, pontos: emComum(p_texto, `${l.titulo} ${l.conteudo}`) })).filter((l) => l.pontos).sort((a, b) => b.pontos - a.pontos).slice(0, p_quantos),
+    ia_exemplos_da_equipe: ({ p_texto, p_canal, p_quantos }) => T.messages.filter((m) => m.canal === p_canal && doCliente(m) && !m.telefone.endsWith("-group") && emComum(p_texto, m.content)).flatMap((m) => {
+        const r = T.messages.filter((x) => x.telefone === m.telefone && x.canal === p_canal && x.sender_type === "equipe" && x.created_at > m.created_at).sort((a, b) => (a.created_at < b.created_at ? -1 : 1))[0];
+        return r ? [{ em: m.created_at, pergunta: m.content, resposta: r.content }] : [];
+    }).slice(0, p_quantos),
+    ia_conversas_da_pessoa: ({ p_usuario, p_busca, p_quantas = 50 }) => T.ia_conversas.filter((c) => c.usuario === p_usuario && (!p_busca || T.ia_mensagens.some((m) => m.conversa_id === c.id && semAcento(m.texto).includes(semAcento(p_busca)))))
+        .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)).slice(0, p_quantas)
+        .map((c) => ({ id: c.id, titulo: c.titulo, updated_at: c.updated_at, previa: T.ia_mensagens.filter((m) => m.conversa_id === c.id && m.de === "assistente" && m.texto).at(-1)?.texto.slice(0, 160) ?? null })),
+    ia_perguntas_frequentes({ p_secao, p_quantas = 3 }) {
+        const conta = new Map();
+        for (const m of T.ia_mensagens) if (m.de === "pessoa" && m.secao === p_secao && !m.lead_id && m.texto.length >= 6 && m.texto.length <= 48) { const k = semAcento(m.texto).replace(/[^a-z0-9]+/g, " ").trim(); conta.set(k, { texto: m.texto, vezes: (conta.get(k)?.vezes ?? 0) + 1 }); }
+        return [...conta.values()].filter((c) => c.vezes >= 3).sort((a, b) => b.vezes - a.vezes).slice(0, p_quantas);
+    },
+});
+
 /** O gatilho `marcar_troca_de_etapa` da migration 20261231090000. */
 const GATILHO = {
     "Clientes _WhatsApp"(l, antes) {
@@ -228,6 +271,7 @@ const FILHOS = {
     labels: [["lead_labels", "label_id", "apaga"]],
     "Clientes _WhatsApp": [["lead_labels", "lead_id", "apaga"], ["contratos", "lead_id", "apaga"], ["email_sends", "lead_id", "solta"], ["email_replies", "lead_id", "solta"]],
     email_sends: [["email_replies", "email_send_id", "apaga"]],
+    ia_conversas: [["ia_mensagens", "conversa_id", "apaga"]],
     kanban_columns: [["Clientes _WhatsApp", "kanban_column_id", "solta"]],
     task_lists: [["task_cards", "list_id", "apaga"]],
 };
@@ -324,6 +368,7 @@ async function openai(r, corpo) {
 const COMANDOS = {
     roteiro: (passos) => { ia.roteiro.push(...passos); return {}; },
     "pedidos-ia": () => ia.pedidos,
+    "significados-ia": () => ia.significados,
     zerar: () => { zerar(); return {}; },
     tabela: ({ nome }) => T[nome],
     inserir: ({ nome, linha, avisa }) => inserir(nome, linha, { avisa }),
@@ -355,6 +400,13 @@ const servidor = http.createServer((q, r) => {
                 if (depois) { const fim = r.end.bind(r); r.end = (...a) => setTimeout(() => fim(...a), ms); } else await new Promise((ok) => setTimeout(ok, ms));
             }
             if (via === "/openai/v1/responses") return await openai(r, corpo);
+            if (via === "/openai/v1/embeddings") {
+                const { input } = JSON.parse(corpo);
+                ia.significados += input.length;
+                if (regras.quebrar.includes("embeddings")) return erro(r, 500, "IA", "falha pedida pelo teste");
+                r.setHeader("content-type", "application/json");
+                return r.end(JSON.stringify({ data: input.map((_, index) => ({ index, embedding: [1, 0, 0] })) }));
+            }
             if (via.startsWith("/rest/v1/")) return rest(q, r, url, corpo);
             if (via.startsWith("/zapi/") || via.startsWith("/n8n/")) {
                 const para = via.startsWith("/zapi/") ? "whatsapp" : "n8n";

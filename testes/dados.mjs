@@ -65,7 +65,10 @@ export function dados() {
             { id: uuid("f", 3), atalho: "/recesso", titulo: "Aviso de recesso", conteudo: "Estamos em recesso.", ordem: 3, ativo: false },
         ].map((r) => ({ ...r, created_at: iso(DIA), updated_at: iso(DIA) })),
         contratos: [{ id: uuid("9", 1), lead_id: lead9, data_passeio: "2027-03-13", destino: "Parque Vale Verde", qtd_alunos: 82, qtd_professores: 6, valor_por_aluno: 118, valor_total: 9676, forma_pagamento: "Pix", observacoes: null, status: "rascunho", created_at: iso(DIA), updated_at: iso(DIA) }],
-        email_sends: [], email_replies: [], passeios_historico: [], lead_tasks: [], documents: [], crm_settings: [], webhook_events: [], zapi_eventos_descartados: [], ia_acoes: [],
+        email_sends: [], email_replies: [], passeios_historico: [], lead_tasks: [], documents: [
+            { id: 1, tipo_passeio: "Fazendinha", categoria: "day_camps_e_fazendinhas", content: "# Fazendinha\n\nOrdenha, horta e animais para a educação infantil. Mínimo de 35 pagantes.", metadata: null, embedding: null },
+            { id: 2, tipo_passeio: "Paranapiacaba", categoria: "estudos_do_meio", content: "# Paranapiacaba\n\nTrilha, museu e história da ferrovia.", metadata: null, embedding: null },
+        ], crm_settings: [], webhook_events: [], zapi_eventos_descartados: [], ia_acoes: [], ia_materiais: [], ia_conhecimento: [], ia_conversas: [], ia_mensagens: [],
         users: [{ id: uuid("8", 1), clerk_id: "u1", name: "Gabriel", email: "teste@exemplo.com", avatar_url: null, theme: "light", created_at: iso(DIA), updated_at: iso(DIA) }],
         task_lists: [{ id: uuid("7", 1), name: "A fazer", position: 0, created_by: "u1", created_at: iso(DIA) }],
         task_cards: [{ id: uuid("6", 1), list_id: uuid("7", 1), title: "Ligar para a escola", description: null, position: 0, completed: false, due_date: null, created_by: "u1", created_at: iso(DIA) }],

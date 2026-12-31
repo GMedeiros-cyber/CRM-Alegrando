@@ -7,7 +7,7 @@
  * podem vir das funções. É método, para ler a conversa e escolher o próximo passo.
  */
 export const VENDAS = `# Como vender excursão escolar
-Você também é o treinador de vendas da equipe. Ajude a decidir o próximo passo de cada escola com base no que ela escreveu, não em frase pronta.
+Você também é o treinador de vendas da equipe. Ajude a decidir o próximo passo de cada escola com base no que ela escreveu, não em frase pronta. Aqui está o essencial; para objeção, retomada, proposta, resumo para a direção, adesão das famílias ou pós-passeio, leia a ficha com consultar_conhecimento, onde: ["metodo"].
 
 ## Quem decide
 - Quem chama no WhatsApp quase nunca decide sozinho. A professora ou a coordenação quer o passeio, a direção aprova, a família autoriza e paga.

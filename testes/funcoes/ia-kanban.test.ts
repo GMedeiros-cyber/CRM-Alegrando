@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { beforeEach, test } from "node:test";
-import { confirmar, desfazer, FERRAMENTAS, novoPedido, paraOModelo, recusarAcoes, ultimasAcoes, usar, type Acao } from "@/lib/ia/executar";
+import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
+import { confirmar, desfazer, FERRAMENTAS, novoPedido, paraOModelo, recusarAcoes, ultimasAcoes, usar } from "@/lib/ia/executar";
 import { mundo, TEL } from "../base";
+import { ciclo, decide, ler, pedir, recusa, usadas } from "./ajuda";
 import { agenda, sessao } from "./falsos";
 
 /**
@@ -14,48 +16,11 @@ import { agenda, sessao } from "./falsos";
 const id = (grupo: string, n: number) => `${grupo}0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LEAD = (n: number) => id("c", n + 1), ETAPA = (n: number) => id("b", n), TAG = (n: number) => id("a", n), EU = id("8", 1), CONTRATO = id("9", 1);
 const LEADS = "Clientes _WhatsApp";
-const usadas = new Set<string>();
 
 beforeEach(async () => { await mundo.zerar(); sessao.userId = "u1"; agenda.fora = false; agenda.eventos = []; });
 
-const tentar = (nome: string, args: object) => { usadas.add(nome); return usar(nome, args, novoPedido()); };
-async function ler<T = Record<string, never>>(nome: string, args: object = {}): Promise<T> {
-    const r = await tentar(nome, args);
-    assert.ok(r.ok && "dados" in r, `${nome}: ${"error" in r ? r.error : "não devolveu dados"}`);
-    return r.dados as T;
-}
-async function pedir(nome: string, args: object): Promise<Acao> {
-    const r = await tentar(nome, args);
-    assert.ok(r.ok && "acao" in r, `${nome}: ${"error" in r ? r.error : "não virou pedido"}`);
-    assert.equal(r.acao.situacao, "pendente");
-    return r.acao;
-}
-async function recusa(nome: string, args: object, texto: RegExp) {
-    const r = await tentar(nome, args);
-    assert.ok(!r.ok, `${nome} deveria recusar`);
-    assert.match(r.error, texto);
-}
-async function decide(a: Acao) {
-    const r = await confirmar([a.id]);
-    assert.ok(Array.isArray(r));
-    assert.ok(r[0].ok, `${a.ferramenta}: ${"error" in r[0] ? r[0].error : ""}`);
-}
-async function volta(a: Acao) { const r = await desfazer(a.id); assert.ok(r.ok, `desfazer ${a.ferramenta}: ${"error" in r ? r.error : ""}`); }
 const linha = async (tabela: string, i: string) => (await mundo.tabela(tabela)).find((l) => l.id === i);
 const lead = async (n: number) => (await linha(LEADS, LEAD(n)))!;
-/** Pedir não muda nada; confirmar muda; desfazer devolve. */
-async function ciclo(nome: string, args: object, resumo: RegExp, foto: () => Promise<unknown>, mudou: (f: never) => void) {
-    const antes = await foto();
-    const a = await pedir(nome, args);
-    assert.match(a.resumo, resumo);
-    assert.deepEqual(await foto(), antes, `${nome} mudou o banco antes do clique`);
-    await decide(a);
-    mudou((await foto()) as never);
-    await volta(a);
-    assert.deepEqual(await foto(), antes, `${nome} não voltou ao que era`);
-    return a;
-}
-
 // ------------------------------------------------------------------- ler
 test("resumo e quadro contam a mesma coisa", async () => {
     const r = await ler<{ etapas: { id: string; nome: string; leads: number; esperando_resposta: number }[] }>("ver_resumo");
@@ -350,7 +315,8 @@ test("excluir contato e apagar conversa não existem para o assistente", () => {
 test("todas as funções têm teste, estão no mapa e no formato que o modelo recebe", () => {
     const mapa = fs.readFileSync("docs/ia-kanban.md", "utf8");
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !mapa.includes(`\`${n}\``)), [], "falta no docs/ia-kanban.md");
-    assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !usadas.has(n)), []);
+    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => f.nome)); // têm o teste delas
+    assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !usadas.has(n) && !outras.has(n)), []);
     for (const f of paraOModelo()) {
         assert.match(f.nome, /^[a-z_]{3,40}$/);
         assert.equal((f.parametros as { type: string }).type, "object");

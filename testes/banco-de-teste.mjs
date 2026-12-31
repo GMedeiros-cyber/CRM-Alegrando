@@ -67,4 +67,12 @@ await conferir("pedidos do Assistente (ia_acoes)", async () => {
     const r = await fetch(`${url}/rest/v1/ia_acoes?select=id,situacao,cuidado,antes,depois,saida&limit=1`, { headers: { apikey: chave, ...(chave.startsWith("eyJ") ? { authorization: `Bearer ${chave}` } : {}) }, signal: AbortSignal.timeout(20_000) });
     return r.ok ? null : `${r.status} ${(await r.text()).slice(0, 200)}`;
 });
+await conferir("o que o Assistente sabe (ia_conhecimento)", async () => {
+    // Só busca e lista: não cria nem muda nada.
+    await chamar("ia_buscar_conhecimento", { p_texto: "ônibus com cinto", p_embedding: null, p_tipos: null, p_quantos: 3 });
+    await chamar("ia_exemplos_da_equipe", { p_texto: "qual o valor", p_canal: "alegrando", p_quantos: 1 });
+    await chamar("ia_perguntas_frequentes", { p_secao: "kanban" });
+    return null;
+});
+await conferir("histórico do Assistente (ia_conversas)", async () => { await chamar("ia_conversas_da_pessoa", { p_usuario: "ninguem" }); return null; });
 process.exit(falhas ? 1 : 0);

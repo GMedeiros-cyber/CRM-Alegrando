@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
+import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "./conhecimento";
 import { LEITURAS_DO_KANBAN } from "./kanban-ler";
 import { MUDANCAS_DO_KANBAN } from "./kanban-mudar";
 import { banco, Recusa, type Ferramenta, type Json, type Mudanca } from "./tipos";
@@ -14,7 +15,7 @@ import { banco, Recusa, type Ferramenta, type Json, type Mudanca } from "./tipos
  * texto malicioso na conversa do cliente pode no máximo gerar um pedido.
  */
 
-export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...MUDANCAS_DO_KANBAN].map((f) => [f.nome, f]));
+export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...MUDANCAS_DO_KANBAN, ...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => [f.nome, f]));
 
 /** Toda mudança leva o motivo, que a pessoa lê antes de confirmar. Fica guardado junto dos argumentos. */
 const PORQUE = { porque: z.string().trim().max(200).optional().describe("o fato que justifica, em até 12 palavras") };
@@ -164,6 +165,15 @@ export async function decididasEm(pedidos: string[]): Promise<{ alvo: string; re
     const { data, error } = await banco().from("ia_acoes").select("alvo, resumo, situacao").in("pedido_id", pedidos).eq("usuario", usuario).order("created_at", { ascending: true }).limit(60);
     if (error) { console.error("[ia] decididasEm:", error.message); return []; }
     return data as { alvo: string; resumo: string; situacao: string }[];
+}
+
+/** As mudanças propostas numa conversa reaberta. `null` = não deu para ler. */
+export async function acoesDosPedidos(pedidos: string[]): Promise<Acao[] | null> {
+    const usuario = await requireAuth();
+    if (!pedidos.length) return [];
+    const { data, error } = await banco().from("ia_acoes").select("*").in("pedido_id", pedidos).eq("usuario", usuario).order("created_at", { ascending: true }).limit(400);
+    if (error) { console.error("[ia] acoesDosPedidos:", error.message); return null; }
+    return (data as Linha[]).map(paraAcao);
 }
 
 /** O que ainda espera decisão e o que aconteceu, para a tela remontar ao recarregar. */

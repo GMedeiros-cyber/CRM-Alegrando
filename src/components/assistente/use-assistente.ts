@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmarAcoesDaIa, desfazerAcaoDaIa, recusarAcoesDaIa } from "@/lib/actions/ia";
-import type { Acao, EventoDaIa, FalaDaConversa } from "@/lib/ia/eventos";
+import type { Acao, EventoDaIa, FalaDaConversa, Secao } from "@/lib/ia/eventos";
 
 export type Rascunho = { leadId: string; telefone: string; nome: string; texto: string };
 export type Fala =
@@ -19,7 +19,8 @@ const POR_IDA = 10;
  * A conversa com o Assistente. Mora fora do painel para continuar de pé quando
  * ele fecha, por exemplo ao abrir a ficha de um lead citado.
  */
-export function useAssistente({ onMudou, onFeito }: {
+export function useAssistente({ secao, onMudou, onFeito }: {
+    secao: Secao;
     /** Algo mudou no banco: releia. */
     onMudou: () => void;
     onFeito: (texto: string, desfazer?: () => void) => void;
@@ -31,6 +32,7 @@ export function useAssistente({ onMudou, onFeito }: {
     const falasRef = useRef(falas);
     const proximo = useRef(1);
     const parada = useRef<AbortController | null>(null);
+    const conversa = useRef<string | null>(null);
 
     const por = useCallback((f: (l: Fala[]) => Fala[]) => { falasRef.current = f(falasRef.current); setFalas(falasRef.current); }, []);
     const naResposta = useCallback((id: number, f: (r: Resposta) => Partial<Resposta>) => por((l) => l.map((x) => (x.id === id && x.de === "assistente" ? { ...x, ...f(x) } : x))), [por]);
@@ -52,6 +54,7 @@ export function useAssistente({ onMudou, onFeito }: {
             switch (e.tipo) {
                 case "texto": return { texto: r.texto + e.texto, passo: null };
                 case "passo": return { passo: e.texto };
+                case "conversa": conversa.current = e.id ?? conversa.current; return {};
                 case "acao": return { acoes: [...r.acoes, e.acao] };
                 case "rascunho": return { rascunhos: [...r.rascunhos, { leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto }] };
                 case "erro": return { erro: e.texto, passo: null };
@@ -61,7 +64,7 @@ export function useAssistente({ onMudou, onFeito }: {
         try {
             const res = await fetch("/api/ia/conversa", {
                 method: "POST", headers: { "content-type": "application/json" }, signal: corte.signal,
-                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, pedidos: pedidos.slice(-20) }),
+                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, pedidos: pedidos.slice(-20), conversaId: conversa.current, secao }),
             });
             if (!res.ok || !res.body) {
                 const r = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -84,12 +87,13 @@ export function useAssistente({ onMudou, onFeito }: {
             else recebe({ tipo: "erro", texto: `Não deu para falar com o assistente. ${SEM_REDE}` });
         }
         if (parada.current === corte) { parada.current = null; setOcupado(false); }
-    }, [lead, naResposta, por]);
+    }, [lead, naResposta, por, secao]);
 
     const parar = useCallback(() => parada.current?.abort(), []);
     const nova = useCallback(() => {
         parada.current?.abort();
         parada.current = null;
+        conversa.current = null;
         setOcupado(false);
         const pendentes = falasRef.current.flatMap((f) => (f.de === "assistente" ? f.acoes.filter((a) => a.situacao === "pendente").map((a) => a.id) : []));
         for (let i = 0; i < pendentes.length; i += 50) void recusarAcoesDaIa(pendentes.slice(i, i + 50)).catch(() => { /* vencem sozinhas em uma hora */ });
