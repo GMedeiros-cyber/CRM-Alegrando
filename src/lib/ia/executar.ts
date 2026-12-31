@@ -62,15 +62,15 @@ const GUARDADO = "O pedido não foi guardado. Nada mudou.";
 
 export const novoPedido = () => randomUUID();
 
-/** Chamada pelo modelo. `pedidoId` junta o que saiu da mesma pergunta. */
-export async function usar(nome: string, argumentos: unknown, pedidoId: string): Promise<{ ok: true; dados: unknown } | { ok: true; acao: Acao } | { ok: false; error: string }> {
+/** Chamada pelo modelo. `pedidoId` junta o que saiu da mesma pergunta; `ditos` é o que a pessoa escreveu. */
+export async function usar(nome: string, argumentos: unknown, pedidoId: string, ditos = ""): Promise<{ ok: true; dados: unknown } | { ok: true; acao: Acao } | { ok: false; error: string }> {
     const usuario = await requireAuth();
     const f = FERRAMENTAS.get(nome);
     if (!f) return { ok: false, error: "Esta função não existe." };
     const lidos = esquemaDe(f).safeParse(argumentos);
     if (!lidos.success) return { ok: false, error: lidos.error.issues.map((i) => `${i.path.join(".") || "pedido"}: ${i.message}`).join("; ") };
     try {
-        if (f.tipo === "ler") return { ok: true, dados: await f.ler(lidos.data) };
+        if (f.tipo === "ler") return { ok: true, dados: await f.ler(lidos.data, ditos) };
         const visto = await f.ver(lidos.data);
         const p = await f.propor(lidos.data, visto);
         const { data, error } = await banco().from("ia_acoes").insert({

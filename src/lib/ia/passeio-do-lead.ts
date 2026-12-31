@@ -22,6 +22,16 @@ export function citaPasseio(texto: string, titulo: string): boolean {
     return comeco.length >= 6 && !COMUNS.has(comeco) && semAcento(texto).split(/[^a-z0-9]+/).includes(comeco);
 }
 
+const OFERTA = /oferec|ofert|divulg|(sugir|suger|sugest|recomend|indica|indique|ideia|opcao|opcoes).{0,60}(passei|excurs|lugar|destino|roteiro)/;
+/** A pessoa citou o passeio, ou pediu para oferecer algum. "Sugira uma resposta" não é oferta. */
+export const pediuOferta = (ditos: string, titulo: string): boolean => citaPasseio(ditos, titulo) || ditos.split("\n").some((l) => OFERTA.test(semAcento(l)));
+
+/** O modelo pode citar um passeio e dizer que não usou nenhum. Só nome inteiro: "Sabina" também é gente. */
+export async function passeioNoTexto(texto: string): Promise<string | null> {
+    const nomes = lido(await banco().from("documents").select("tipo_passeio"), "os passeios") as { tipo_passeio: string | null }[], t = junto(texto);
+    return nomes.map((n) => n.tipo_passeio).find((n): n is string => !!n && junto(nomeDoPasseio(n)).length >= 4 && t.includes(junto(nomeDoPasseio(n)))) ?? null;
+}
+
 /** Contrato na ficha ou nome na conversa. */
 export async function passeioEhDoLead(lead: Pick<LinhaLead, "id" | "telefone">, titulo: string): Promise<boolean> {
     const [contratos, mensagens] = await Promise.all([

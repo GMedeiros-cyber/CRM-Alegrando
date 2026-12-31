@@ -100,18 +100,18 @@ test("rascunho com dado de outro passeio não aparece; com o nome dele, avisa", 
         { funcoes: [["rascunhar_resposta", { lead_id: LEAD(9), passeio: geo, texto: "No Neo Geo, os monitores recebem a turma. É esse o passeio?" }]] },
         { texto: "Deixei um rascunho." },
     );
-    await a.botao("Escrever uma resposta").click();
+    await a.perguntar("Ofereça um passeio para ela");
     const cartao = a.painel.getByRole("region", { name: "Rascunho para Colégio Exemplo 9" });
     await expect(cartao).toHaveCount(1);
     await expect(cartao).toContainText("É esse o passeio?");
     await expect(cartao).toContainText("Usa dados de Neo Geo, que não está na ficha nem na conversa.");
     // O modelo soube por que o primeiro não valeu.
-    expect(JSON.stringify((await mundo.pedidosDaIa()).at(-1)!.input)).toContain("Nem a ficha nem a conversa dizem");
+    expect(JSON.stringify((await mundo.pedidosDaIa()).at(-1)!.input)).toContain("Escreva o nome no texto, como sugestão");
     // Reaberto pelo histórico, o aviso continua.
     await expect(a.botao("Parar a resposta")).toHaveCount(0);
     await a.botao("Nova conversa").click();
     await a.botao("Histórico").click();
-    await a.painel.getByRole("region", { name: "Hoje" }).getByRole("button", { name: /^Escrever uma resposta/ }).click();
+    await a.painel.getByRole("region", { name: "Hoje" }).getByRole("button", { name: /^Ofereça um passeio/ }).click();
     await expect(cartao).toContainText("que não está na ficha nem na conversa");
 });
 

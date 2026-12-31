@@ -4,9 +4,9 @@ import { confirmar, desfazer, novoPedido, usar, type Acao } from "@/lib/ia/execu
 /** Os tempos de toda função do assistente: pedir (nada muda), confirmar, conferir e desfazer. */
 export const usadas = new Set<string>();
 
-export const tentar = (nome: string, args: object) => { usadas.add(nome); return usar(nome, args, novoPedido()); };
-export async function ler<T = Record<string, never>>(nome: string, args: object = {}): Promise<T> {
-    const r = await tentar(nome, args);
+export const tentar = (nome: string, args: object, ditos?: string) => { usadas.add(nome); return usar(nome, args, novoPedido(), ditos); };
+export async function ler<T = Record<string, never>>(nome: string, args: object = {}, ditos?: string): Promise<T> {
+    const r = await tentar(nome, args, ditos);
     assert.ok(r.ok && "dados" in r, `${nome}: ${"error" in r ? r.error : "não devolveu dados"}`);
     return r.dados as T;
 }
@@ -16,8 +16,8 @@ export async function pedir(nome: string, args: object): Promise<Acao> {
     assert.equal(r.acao.situacao, "pendente");
     return r.acao;
 }
-export async function recusa(nome: string, args: object, texto: RegExp) {
-    const r = await tentar(nome, args);
+export async function recusa(nome: string, args: object, texto: RegExp, ditos?: string) {
+    const r = await tentar(nome, args, ditos);
     assert.ok(!r.ok, `${nome} deveria recusar`);
     assert.match(r.error, texto);
 }

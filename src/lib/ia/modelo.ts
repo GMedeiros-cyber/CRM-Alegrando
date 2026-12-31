@@ -107,6 +107,7 @@ export async function* conversar({ falas, lead, secao, pedidoId, pedidosAntigos,
     // A última fala é a pergunta: o contexto entra antes dela.
     input.push(input.splice(-2, 1)[0]);
 
+    const ditos = falas.filter((f) => f.de === "pessoa").map((f) => f.texto).join("\n");
     let falou = false;
     try {
         for (let volta = 1; volta <= MAXIMO_DE_VOLTAS; volta++) {
@@ -130,7 +131,7 @@ export async function* conversar({ falas, lead, secao, pedidoId, pedidosAntigos,
             const respostas = await Promise.all(pedidos.map(async (p) => {
                 let args: unknown;
                 try { args = JSON.parse(p.arguments || "{}"); } catch { return { p, r: { ok: false as const, error: "Os dados do pedido vieram quebrados." } }; }
-                return { p, r: await usar(p.name, args, pedidoId) };
+                return { p, r: await usar(p.name, args, pedidoId, ditos) };
             }));
             for (const { p, r } of respostas) {
                 let saida: unknown = r;

@@ -20,7 +20,8 @@ export const recusar = (texto: string): never => { throw new Recusa(texto); };
 
 type Base<E extends z.ZodObject> = { nome: string; descricao: string; esquema: E };
 
-export type Leitura = Base<z.ZodObject> & { tipo: "ler"; ler: (a: Record<string, unknown>) => Promise<unknown> };
+/** `ditos`: o que a pessoa escreveu nesta conversa. É a única prova de um pedido dela; o resto quem diz é o modelo. */
+export type Leitura = Base<z.ZodObject> & { tipo: "ler"; ler: (a: Record<string, unknown>, ditos: string) => Promise<unknown> };
 
 /** `alvo` é o nome que a pessoa reconhece; `estado`, o que a ação vai mudar, do jeito que está agora. */
 export type Visto = { alvo: string; estado: Json };
@@ -40,7 +41,7 @@ export type Mudanca = Base<z.ZodObject> & {
 export type Ferramenta = Leitura | Mudanca;
 
 /** Os tipos de cada função são conferidos aqui; a lista guarda todas juntas. */
-export function leitura<E extends z.ZodObject>(f: Base<E> & { ler: (a: z.infer<E>) => Promise<unknown> }): Leitura {
+export function leitura<E extends z.ZodObject>(f: Base<E> & { ler: (a: z.infer<E>, ditos: string) => Promise<unknown> }): Leitura {
     return { ...f, tipo: "ler" } as unknown as Leitura;
 }
 export function mudanca<E extends z.ZodObject, Estado extends Json, Saida extends Json = null>(f: Base<E> & {

@@ -7,7 +7,7 @@ import { CANAL_ATIVO } from "@/lib/canal";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { textoDaPrevia } from "@/lib/previa-conversa";
 import { buscaNoQuadro, ehMotivo, esperaResposta, FASES, MOTIVOS, ordemDoQuadro, passaNoFiltro, proximoPasso, reais, situacaoDoPrazo, somaDosPasseios, ultimaNovidade, type LeadDoQuadro } from "@/lib/quadro";
-import { citaPasseio, nomeDoPasseio, passeioEhDoLead } from "./passeio-do-lead";
+import { citaPasseio, nomeDoPasseio, passeioEhDoLead, passeioNoTexto, pediuOferta } from "./passeio-do-lead";
 import { acharLead, banco, leadId, leitura, lido, recusar, uuid } from "./tipos";
 
 /** O que o assistente lê do Kanban. Nenhuma destas funções muda nada. */
@@ -200,12 +200,15 @@ export const LEITURAS_DO_KANBAN = [
             texto: z.string().trim().min(1).max(1500),
             passeio: z.string().trim().min(3).max(120).nullable().describe("o título do passeio do catálogo de onde saiu qualquer dado do texto, mesmo sem citar o nome; null se nada veio do catálogo"),
         }),
-        ler: async (a): Promise<Rascunho> => {
+        ler: async (a, ditos): Promise<Rascunho> => {
             const lead = await acharLead(a.lead_id), pronto = { leadId: lead.id, telefone: lead.telefone, nome: lead.apelido, texto: a.texto };
-            if (!a.passeio || (await passeioEhDoLead(lead, a.passeio))) return { rascunho: pronto };
-            const nome = nomeDoPasseio(a.passeio);
-            // Oferecer um passeio novo é venda, e vai com o nome. Sem o nome, o cliente leria como se fosse o dele.
-            if (!citaPasseio(a.texto, nome)) recusar(`Nem a ficha nem a conversa dizem que o passeio deste lead é ${nome}. Tire do texto o que veio de lá e pergunte ao cliente qual é o passeio. Só se a pessoa pediu para oferecer ${nome}, escreva o nome no texto.`);
+            const passeio = a.passeio ?? (await passeioNoTexto(a.texto));
+            if (!passeio || (await passeioEhDoLead(lead, passeio))) return { rascunho: pronto };
+            const nome = nomeDoPasseio(passeio);
+            // Oferecer um passeio novo é venda, e quem decide é a pessoa. Quando a recusa dizia "ou ponha o nome no texto", o modelo só punha o nome.
+            if (!pediuOferta(ditos, nome)) recusar(`Nem a ficha nem a conversa dizem que o passeio deste lead é ${nome}. Refaça o texto sem nenhum dado de ${nome} e sem o nome dele: diga ao cliente que vai confirmar e pergunte para qual passeio é.`);
+            // Sem o nome, o cliente leria como se fosse o passeio dele.
+            if (!citaPasseio(a.texto, nome)) recusar(`O cliente ainda não escolheu ${nome}. Escreva o nome no texto, como sugestão.`);
             return { rascunho: { ...pronto, aviso: `Usa dados de ${nome}, que não está na ficha nem na conversa. Confira se é esse o passeio.` } };
         },
     }),

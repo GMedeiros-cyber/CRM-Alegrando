@@ -150,7 +150,8 @@ export function Sidebar() {
                     )}
 
                     <div className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center">
-                        <UserButton appearance={{ elements: { avatarBox: "h-10 w-10" } }} />
+                        {/* Só depois de montar: quando o Clerk chegava antes da página, o React achava o desenho diferente do que veio do servidor e refazia a tela inteira. */}
+                        {isMounted && <UserButton appearance={{ elements: { avatarBox: "h-10 w-10" } }} />}
                     </div>
                 </div>
             </aside>

@@ -118,13 +118,19 @@ test("rascunho não usa dado de um passeio que não é do cliente", async () => 
     const geo = "Neo Geo — Escolas Públicas", monitores = "Os monitores do parque recebem a turma.";
     const rascunho = (extra: Record<string, unknown>) => ({ lead_id: LEAD(0), passeio: geo, texto: monitores, ...extra });
     await recusa("rascunhar_resposta", rascunho({}), /Nem a ficha nem a conversa.*Neo Geo\./);
+    // O que o modelo de verdade fez para passar: colou o nome no fim, ou disse que não usou o catálogo.
+    await recusa("rascunhar_resposta", rascunho({ texto: `${monitores} Pelo catálogo do Neo Geo.` }), /sem o nome dele/, "Escrever uma resposta");
     await recusa("rascunhar_resposta", { lead_id: LEAD(0), texto: "Oi!" }, /./);
-    // Oferecer com o nome pode, e a pessoa é avisada.
-    assert.match((await ler<R>("rascunhar_resposta", rascunho({ texto: "No Neo Geo, os monitores recebem a turma." }))).rascunho.aviso!, /Neo Geo.*Confira/);
+    // Oferecer a pedido da pessoa pode, com o nome, e ela é avisada.
+    const oferta = rascunho({ texto: "No Neo Geo, os monitores recebem a turma." });
+    for (const pedido of ["Ofereça um passeio para ela", "Fala do neo geo para ela", "Sugira um passeio para 4 anos\nGostei, escreve a mensagem"]) assert.match((await ler<R>("rascunhar_resposta", oferta, pedido)).rascunho.aviso!, /Neo Geo.*Confira/);
+    await recusa("rascunhar_resposta", oferta, /sem o nome dele/, "Sugira uma resposta");
+    await recusa("rascunhar_resposta", rascunho({}), /Escreva o nome no texto/, "Ofereça um passeio para ela");
     // Citado na conversa do jeito que as pessoas escrevem, ou no contrato: é o dele.
     await mundo.inserir("messages", { telefone: TEL(0), canal: "alegrando", sender_type: "cliente", content: "Queremos o NeoGeo em abril", created_at: new Date().toISOString() });
     assert.equal((await ler<R>("rascunhar_resposta", rascunho({}))).rascunho.aviso, undefined);
     await recusa("rascunhar_resposta", rascunho({ passeio: "Zoológico de São Paulo" }), /Zoológico de São Paulo/);
+    await recusa("rascunhar_resposta", { lead_id: LEAD(0), passeio: null, texto: "Em Paranapiacaba tem monitor." }, /Paranapiacaba/);
     await mundo.inserir("contratos", { lead_id: LEAD(0), destino: "Zoologico SP", status: "rascunho" });
     assert.equal((await ler<R>("rascunhar_resposta", rascunho({ passeio: "Zoológico de São Paulo" }))).rascunho.aviso, undefined);
     // Sem conseguir ler a conversa, não afirma nada.
