@@ -77,6 +77,16 @@ test("quadro filtra por busca, tag e atendente, e corta no limite", async () => 
     await mundo.mudar("labels", TAG(2), { name: "TRANSPORTADOR ESCOLAR" });
     assert.ok(!(await ler<Q>("ver_quadro", { limite: 200 })).leads.some((l) => l.id === LEAD(4) || l.id === LEAD(7)));
 });
+test("tempo de espera e dinheiro vão prontos: o modelo de verdade errou os dois ao deduzir", async () => {
+    type Q = { leads: { id: string; cliente_espera_resposta_ha: string | null; passeio: { valor: string | null } | null }[] };
+    await mundo.inserir("messages", { telefone: TEL(2), sender_type: "cliente", content: "Oi", created_at: new Date(Date.now() - 70_000).toISOString() });
+    const l = (await ler<Q>("ver_quadro", { limite: 200 })).leads;
+    assert.equal(l.find((x) => x.id === LEAD(2))!.cliente_espera_resposta_ha, "1 minuto");
+    assert.equal(l.find((x) => x.id === LEAD(3))!.cliente_espera_resposta_ha, null);
+    assert.equal(l.find((x) => x.id === LEAD(9))!.passeio!.valor, "R$ 9.676");
+    const r = await ler<{ valor_total_do_quadro: string }>("ver_resumo");
+    assert.equal(r.valor_total_do_quadro, "R$ 9.676");
+});
 test("ficha vem inteira, sem CPF nem CNPJ", async () => {
     await mundo.mudar(LEADS, LEAD(9), { cnpj: "12.345.678/0001-90", diretora_cpf: "111.222.333-44", diretora_nome: "Rosa" });
     const f = await ler<{ diretora: { nome: string }; documentos_preenchidos: Record<string, boolean>; contratos: { destino: string; link_do_word: string }[]; tags: unknown[] }>("ver_lead", { lead_id: LEAD(9) });

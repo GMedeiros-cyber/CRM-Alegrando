@@ -6,13 +6,19 @@ import { getClienteByTelefone } from "@/lib/actions/leads";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { textoDaPrevia } from "@/lib/previa-conversa";
-import { buscaNoQuadro, ehMotivo, esperaResposta, FASES, MOTIVOS, ordemDoQuadro, passaNoFiltro, proximoPasso, situacaoDoPrazo, somaDosPasseios, ultimaNovidade, type LeadDoQuadro } from "@/lib/quadro";
+import { buscaNoQuadro, ehMotivo, esperaResposta, FASES, MOTIVOS, ordemDoQuadro, passaNoFiltro, proximoPasso, reais, situacaoDoPrazo, somaDosPasseios, ultimaNovidade, type LeadDoQuadro } from "@/lib/quadro";
 import { acharLead, banco, leadId, leitura, lido, recusar, uuid } from "./tipos";
 
 /** O que o assistente lê do Kanban. Nenhuma destas funções muda nada. */
 
 const DIA = 86_400_000;
 const dias = (desde: number, agora: number) => Math.max(0, Math.floor((agora - desde) / DIA));
+const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : 0);
+/** "3 dias", "5 horas". */
+function porExtenso(desde: number, agora: number): string {
+    const min = Math.max(0, Math.floor((agora - desde) / 60_000)), [n, um, varios] = min < 60 ? [min, "minuto", "minutos"] : min < 1440 ? [Math.floor(min / 60), "hora", "horas"] : [Math.floor(min / 1440), "dia", "dias"];
+    return `${n} ${n === 1 ? um : varios}`;
+}
 const corta = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
 /** Volta para o modelo e, pela rota, vira o cartão com "Levar para a conversa". */
@@ -25,11 +31,12 @@ function resumido(l: LeadDoQuadro, agora: number) {
         id: l.id,
         nome: l.nome?.trim() || l.telefone,
         etapa_id: l.etapaId || null,
-        espera_resposta: esperaResposta(l, agora),
+        // Por extenso: só com sim ou não, o modelo chutava o tempo por outro campo.
+        cliente_espera_resposta_ha: esperaResposta(l, agora) ? porExtenso(ms(l.esperandoDesde ?? l.ultima?.em), agora) : null,
         dias_sem_novidade: dias(ultimaNovidade(l), agora),
         ultima_mensagem: l.ultima ? { de: l.ultima.remetente, texto: corta(textoDaPrevia(l.ultima), 140), em: l.ultima.em } : null,
         proximo_passo: passo ? { tarefa_id: passo.id, texto: passo.text, prazo: passo.prazo, situacao: situacaoDoPrazo(passo.prazo, hoje) } : null,
-        passeio: l.passeio,
+        passeio: l.passeio && { destino: l.passeio.destino, data: l.passeio.data, alunos: l.passeio.alunos, valor: l.passeio.valor === null ? null : reais(l.passeio.valor) },
         atendente_id: l.atendenteId,
         tags: l.labels.map((t) => t.name),
         ...(l.fora ? { saiu_em: l.fora.em, motivo: ehMotivo(l.fora.motivo) ? MOTIVOS[l.fora.motivo] : l.fora.motivo } : {}),
@@ -44,7 +51,7 @@ async function quadro(comParados: boolean) {
 export const LEITURAS_DO_KANBAN = [
     leitura({
         nome: "ver_resumo",
-        descricao: "Números do quadro: etapas na ordem, com a fase, quantos leads, quantos esperam resposta, quantos esfriam, quantos estão sem próximo passo, tarefas atrasadas e soma dos passeios. Comece por aqui para perguntas gerais e para saber o id das etapas.",
+        descricao: "Números do quadro: etapas na ordem, com a fase, quantos leads, quantos esperam resposta, quantos esfriam, quantos estão sem próximo passo, tarefas atrasadas e valor em dinheiro, por etapa e do quadro inteiro. Comece por aqui para perguntas gerais e para saber o id das etapas.",
         esquema: z.object({}),
         ler: async () => {
             const q = await quadro(false), agora = Date.now();
@@ -53,8 +60,9 @@ export const LEITURAS_DO_KANBAN = [
                 etapas: q.etapas.map((e) => {
                     const aqui = q.leads.filter((l) => l.etapaId === e.id);
                     const conta = (f: Parameters<typeof passaNoFiltro>[1]) => aqui.filter((l) => passaNoFiltro(l, f, e.diasLimite, agora)).length;
-                    return { id: e.id, nome: e.nome, fase: e.fase, dias_limite: e.diasLimite, leads: aqui.length, esperando_resposta: conta("espera"), esfriando: conta("esfriando"), sem_proximo_passo: conta("sem-passo"), tarefa_atrasada: conta("atrasada"), soma_dos_passeios: somaDosPasseios(aqui) };
+                    return { id: e.id, nome: e.nome, fase: e.fase, dias_limite: e.diasLimite, leads: aqui.length, esperando_resposta: conta("espera"), esfriando: conta("esfriando"), sem_proximo_passo: conta("sem-passo"), tarefa_atrasada: conta("atrasada"), valor_dos_passeios: reais(somaDosPasseios(aqui)) };
                 }),
+                valor_total_do_quadro: reais(somaDosPasseios(q.leads)),
                 parados_ha_mais_de_90_dias: q.parados,
                 transportadores_e_parceiros_fora_do_quadro: q.outros,
             };
