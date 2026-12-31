@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, MessageSquare, Undo2 } from "lucide-react";
+import { Loader2, MessageSquare, Sparkles, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FOCO } from "@/components/ui/janela";
 import { AvatarLead } from "@/components/conversas/avatar-lead";
@@ -28,7 +28,7 @@ const NINGUEM = "ninguem";
  * A mesma ficha de Conversas, ao lado do quadro. Monte com `key` do lead.
  * O que muda aqui muda no banco pelas mesmas funções, e o quadro relê depois.
  */
-export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente, onMudou, onExcluido, onVoltar, onAviso }: {
+export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente, onMudou, onExcluido, onVoltar, onAviso, onPerguntar }: {
     lead: LeadDoQuadro;
     etapas: EtapaDoQuadro[];
     pessoas: Pessoa[];
@@ -40,6 +40,7 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
     /** Traz de volta quem saiu do funil. */
     onVoltar: () => void;
     onAviso: (a: Aviso) => void;
+    onPerguntar: () => void;
 }) {
     const [dados, setDados] = useState<Awaited<ReturnType<typeof abrirFicha>> | "erro" | null>(null);
     const [tags, setTags] = useState<Label[]>([]);
@@ -135,12 +136,13 @@ export function PainelLead({ lead, etapas, pessoas, modo, onFechar, onAtendente,
                 )}
                 <div className="mt-3 flex gap-2">
                     <Link href={`/conversas?canal=${CANAL_ATIVO}&telefone=${encodeURIComponent(lead.telefone)}`} className={cn("flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-[#FF6B2C] px-3 text-[13px] font-bold text-[#171614] transition-colors hover:bg-[#FF8350]", FOCO)}><MessageSquare className="h-4 w-4 shrink-0" />Abrir conversa</Link>
+                    <button type="button" onClick={onPerguntar} aria-label="Perguntar ao assistente sobre este lead" title="Perguntar ao assistente" className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#171614] text-[#FF6B2C] transition-colors hover:bg-[#2E2B27] dark:bg-[#0c1220] dark:hover:bg-[#2d3347]", FOCO)}><Sparkles className="h-4 w-4" /></button>
                     <Escolha
                         rotulo="Quem atende"
                         valor={lead.atendenteId ?? NINGUEM}
                         opcoes={[{ valor: NINGUEM, rotulo: "Quem atende" }, ...pessoas.map((p) => ({ valor: p.id, rotulo: p.nome }))]}
                         onEscolher={(v) => onAtendente(v === NINGUEM ? null : v)}
-                        className="h-10 max-w-[50%] bg-white px-3.5 text-[13px] text-[#171614] hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:text-white dark:hover:bg-[#2d3347]"
+                        className="h-10 max-w-[42%] bg-white px-3.5 text-[13px] text-[#171614] hover:bg-[#EFE8DB] dark:bg-[#1e2536] dark:text-white dark:hover:bg-[#2d3347]"
                     />
                 </div>
             </div>

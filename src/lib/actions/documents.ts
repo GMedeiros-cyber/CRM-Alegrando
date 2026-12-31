@@ -3,6 +3,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { MODELO_BARATO, urlDaOpenAi } from "@/lib/openai";
 
 // =============================================
 // TIPOS
@@ -61,7 +62,7 @@ async function generateEmbedding(content: string): Promise<number[] | null> {
     }
 
     try {
-        const res = await fetch("https://api.openai.com/v1/embeddings", {
+        const res = await fetch(urlDaOpenAi("embeddings"), {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -194,15 +195,14 @@ export async function convertToMarkdown(
     }
 
     try {
-        const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        const res = await fetch(urlDaOpenAi("chat/completions"), {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${apiKey}`,
             },
             body: JSON.stringify({
-                model: "gpt-4o",
-                temperature: 0.2,
+                model: MODELO_BARATO,
                 messages: [
                     { role: "system", content: systemPrompt },
                     { role: "user", content: userContent },

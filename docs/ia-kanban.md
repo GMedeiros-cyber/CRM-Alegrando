@@ -20,7 +20,7 @@ Regras que valem para todas:
 - CPF e CNPJ não vão para o modelo: ele só sabe se estão preenchidos.
 - Texto de cliente é tratado como dado. Mesmo que uma mensagem engane o modelo, o máximo que sai é um pedido que a pessoa pode recusar.
 
-## Ler (8)
+## Ler (9)
 
 | Função | O que traz | Opções |
 |---|---|---|
@@ -32,6 +32,7 @@ Regras que valem para todas:
 | `ver_tags` | Todas as tags | |
 | `ver_equipe` | Quem pode atender | |
 | `ver_agenda` | Agenda do Google, até 18 meses à frente | só de um lead |
+| `rascunhar_resposta` | Mostra um texto para responder o cliente. Não envia: o botão leva para a caixa de Conversas | |
 
 ## Mudar (27)
 
@@ -110,9 +111,15 @@ A pessoa lê o texto inteiro antes. Se ele mudar em Modelos entre o pedido e o c
 
 Cada uma entra do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (escrever e enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos, Configurações e Dashboard.
 
-## O que ainda falta para ligar
+## O modelo
 
-1. Aplicar a migration `20261231150000_ia_acoes.sql`.
-2. Escolher o modelo e pôr a chave no servidor.
-3. Escrever o system prompt.
-4. A tela: painel Assistente, botão nos cartões, pop-up e a lista para conferir e confirmar.
+- `gpt-6-luna`, da OpenAI, pela Responses API (`modelo.ts`). Para trocar, basta a variável `IA_MODELO` no servidor. A chave é a `OPENAI_API_KEY`, a mesma dos passeios.
+- `store: false`: a OpenAI não guarda a conversa.
+- O jeito de responder mora em `prompt.ts`. As travas moram no código, não no prompt.
+- Cada volta registra no log quantos tokens gastou, sem o texto.
+- Os testes usam uma OpenAI de mentira. Eles provam o caminho, não se o modelo de verdade escolhe bem: isso se confere usando.
+
+## Para publicar
+
+1. Aplicar na produção a migration `20261231150000_ia_acoes.sql` (no banco de teste já está).
+2. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.

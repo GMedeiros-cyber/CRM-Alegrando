@@ -15,6 +15,9 @@ const DIA = 86_400_000;
 const dias = (desde: number, agora: number) => Math.max(0, Math.floor((agora - desde) / DIA));
 const corta = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
+/** Volta para o modelo e, pela rota, vira o cartão com "Levar para a conversa". */
+export type Rascunho = { rascunho: { leadId: string; telefone: string; nome: string; texto: string } };
+
 /** Um lead em poucas palavras: o quadro inteiro cabe numa resposta. */
 function resumido(l: LeadDoQuadro, agora: number) {
     const passo = proximoPasso(l.tarefas), hoje = diaEmSaoPaulo(new Date(agora));
@@ -178,6 +181,15 @@ export const LEITURAS_DO_KANBAN = [
             const r = await getAgendamentosOuErro();
             if (!r.ok) return recusar("Não deu para ler a agenda do Google agora.");
             return { eventos: r.eventos.filter((e) => !nome || e.extendedProps.nomeEscola.toLowerCase().trim() === nome).map((e) => ({ id: e.id, titulo: e.title, inicio: e.start, fim: e.end, escola: e.extendedProps.nomeEscola, destino: e.extendedProps.destino, alunos: e.extendedProps.quantidadeAlunos })) };
+        },
+    }),
+    leitura({
+        nome: "rascunhar_resposta",
+        descricao: "Mostra para a pessoa um texto pronto para responder o cliente no WhatsApp. Não envia: ela revisa e manda pela conversa.",
+        esquema: z.object({ lead_id: leadId, texto: z.string().trim().min(1).max(1500) }),
+        ler: async (a): Promise<Rascunho> => {
+            const lead = await acharLead(a.lead_id);
+            return { rascunho: { leadId: lead.id, telefone: lead.telefone, nome: lead.apelido, texto: a.texto } };
         },
     }),
 ];

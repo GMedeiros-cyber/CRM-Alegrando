@@ -16,6 +16,9 @@ import { getUsersList } from "@/lib/actions/tasks";
 import type { TaskItem } from "@/lib/ficha";
 import { nomeDaEtapa } from "@/lib/previa-conversa";
 import { buscaNoQuadro, corDaFase, DIAS_LIMITE_PADRAO, FASES, ordemDoQuadro, passaNoFiltro, type EtapaDoQuadro, type FaseId, type FiltroDoQuadro, type LeadDoQuadro, type Motivo } from "@/lib/quadro";
+import { Balao, Doca } from "@/components/assistente/doca";
+import { PainelDoAssistente } from "@/components/assistente/painel";
+import { useAssistente } from "@/components/assistente/use-assistente";
 import { Cartao, type Pessoa } from "./cartao";
 import { confete } from "./confete";
 import { Etapa } from "./etapa";
@@ -90,6 +93,8 @@ export function Quadro() {
     const [quem, setQuem] = useState(TODOS);
     const [etapaAtual, setEtapaAtual] = useState<string | null>(null);
     const [abertoId, setAbertoId] = useState<string | null>(null);
+    // Ficha e assistente dividem o mesmo lugar: abrir um fecha o outro.
+    const [iaAberta, setIaAberta] = useState(false);
     const [janela, setJanela] = useState<Janela>(null);
     const [encerrados, setEncerrados] = useState<LeadDoQuadro[] | "erro" | null>(null);
     const [arrasto, setArrasto] = useState<{ tipo: "cartao" | "etapa"; id: string; sobre: string | null } | null>(null);
@@ -143,7 +148,7 @@ export function Quadro() {
         setAbertoId((a) => (a === id ? null : a));
         void acoes.current.encerrarUso(id, m);
     }, []);
-    const onAbrir = useCallback((id: string) => setAbertoId((a) => (a === id ? null : id)), []);
+    const onAbrir = useCallback((id: string) => { setIaAberta(false); setAbertoId((a) => (a === id ? null : id)); }, []);
     const onPasso = useCallback((id: string) => setJanela({ tipo: "passo", leadId: id }), []);
     const onFeito = useCallback((id: string, t: TaskItem) => void acoes.current.concluirTarefa(id, t), []);
     const onMover = useCallback((id: string) => setJanela({ tipo: "mover", leadId: id }), []);
@@ -220,8 +225,38 @@ export function Quadro() {
             onExcluido={fecharPainel}
             onVoltar={() => void trazerDeVolta(aberto)}
             onAviso={avisarFicha}
+            onPerguntar={() => abrirIa(aberto)}
         />
     );
+
+    const assistente = useAssistente({
+        onMudou: agendarReleitura,
+        onFeito: useCallback((texto: string, desfazer?: () => void) => setAviso({ tipo: "certo", texto, desfazer: desfazer && (() => { setAviso(null); desfazer(); }) }), [setAviso]),
+    });
+    const { setLead: leadDaIa, perguntar: perguntarIa, sugeridos } = assistente;
+    const abrirIa = useCallback((sobre?: LeadDoQuadro | null) => {
+        setAbertoId(null);
+        if (sobre !== undefined) leadDaIa(sobre && { id: sobre.id, nome: nomeDoLead(sobre) });
+        setIaAberta(true);
+    }, [leadDaIa]);
+    const sobreLead = useRef<(id: string) => void>(() => {});
+    useEffect(() => { sobreLead.current = (id) => { const l = quadro?.leads.find((x) => x.id === id); if (l) abrirIa(l); }; });
+    const onPerguntar = useCallback((id: string) => sobreLead.current(id), []);
+    const organizar = () => { abrirIa(null); void perguntarIa("Organizar meu quadro", null); };
+    useEffect(() => {
+        const tecla = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); abrirIa(); } };
+        document.addEventListener("keydown", tecla);
+        return () => document.removeEventListener("keydown", tecla);
+    }, [abrirIa]);
+    /** Lead citado na conversa: pode estar fora do que a tela carregou. */
+    function abrirCitado(id: string) {
+        if (!quadro?.leads.some((l) => l.id === id) && !listaDeEncerrados.some((l) => l.id === id)) { setAviso({ tipo: "erro", texto: "Este lead está fora do quadro agora. Procure em Encerrados ou nos parados." }); return; }
+        setIaAberta(false);
+        setAbertoId(id);
+    }
+    const pedemAtencao = useMemo(() => (quadro?.leads ?? VAZIO).filter((l) => (["espera", "esfriando", "atrasada"] as const).some((f) => passaNoFiltro(l, f, limite(l), agora))).length, [quadro, limite, agora]);
+    const lado = (!!aberto || iaAberta) && larga;
+    const painelIa = <PainelDoAssistente uso={assistente} focar={!celular} onFechar={() => setIaAberta(false)} onLead={abrirCitado} />;
 
     const lateral = "md:pr-5";
     const vazio = busca || filtro || quem !== TODOS ? "Nenhum lead com este filtro." : "Nenhum lead no quadro ainda.";
@@ -248,18 +283,18 @@ export function Quadro() {
                 )}
             </div>
 
-            <div className="flex min-w-0 flex-1 flex-col gap-2.5 pt-3 md:gap-3.5 md:pl-1 md:pt-4">
+            <div className="relative flex min-w-0 flex-1 flex-col gap-2.5 pt-3 md:gap-3.5 md:pl-1 md:pt-4">
                 <header className={cn("flex shrink-0 flex-wrap items-center gap-2 px-3.5 md:gap-2.5 md:pl-0", lateral)}>
                     <h1 className="mr-auto font-titulo text-[22px] font-semibold tracking-[-0.02em] md:mr-1 md:text-[24px]">Kanban</h1>
                     <div role="group" aria-label="Como ver" className="flex rounded-[15px] bg-[#EFE8DB] p-1 dark:bg-[#192131]">
                         {([["quadro", "Quadro", IconeQuadro], ["lista", "Lista", List], ["encerrados", "Encerrados", Check]] as const).map(([v, nome, Icone]) => (
                             <button key={v} type="button" aria-pressed={vista === v} aria-label={nome} title={nome} onClick={() => verVista(v)} className={cn("flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-semibold transition-colors [@media(hover:none)]:h-10", FOCO, vista === v ? "bg-white shadow-sm dark:bg-[#3d4a60]" : "text-[#676057] hover:text-[#171614] dark:text-[#a3b0c4] dark:hover:text-white")}>
-                                <Icone className="h-4 w-4" /><span className={cn("hidden", !aberto || !larga ? "lg:inline" : "min-[1600px]:inline")}>{nome}</span>
+                                <Icone className="h-4 w-4" /><span className={cn("hidden", !lado ? "lg:inline" : "min-[1600px]:inline")}>{nome}</span>
                             </button>
                         ))}
                     </div>
-                    <button type="button" onClick={() => setJanela({ tipo: "etapa", etapa: null })} aria-label="Nova etapa" title="Nova etapa" className={cn("flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#171614] text-[13.5px] font-bold text-white transition-colors hover:bg-[#2E2B27] dark:bg-white dark:text-[#171614] md:order-last", FOCO, (!aberto || !larga) && "lg:w-auto lg:px-5")}>
-                        <Plus className="h-4 w-4" /><span className={cn("hidden", (!aberto || !larga) && "lg:inline")}>Nova etapa</span>
+                    <button type="button" onClick={() => setJanela({ tipo: "etapa", etapa: null })} aria-label="Nova etapa" title="Nova etapa" className={cn("flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#171614] text-[13.5px] font-bold text-white transition-colors hover:bg-[#2E2B27] dark:bg-white dark:text-[#171614] md:order-last", FOCO, !lado && "lg:w-auto lg:px-5")}>
+                        <Plus className="h-4 w-4" /><span className={cn("hidden", !lado && "lg:inline")}>Nova etapa</span>
                     </button>
                     <div className="relative min-w-0 flex-1 basis-[130px] max-md:order-last md:max-w-[260px]">
                         <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#676057] dark:text-[#a3b0c4]" />
@@ -284,7 +319,7 @@ export function Quadro() {
                     <>
                         {vista !== "encerrados" && (
                             <div className={cn("shrink-0 px-3.5 md:px-0", lateral)}>
-                                <Resumo leads={base} etapas={etapas} contas={contas} filtro={filtro} onFiltro={(f) => { fotografar(); setFiltro(f); }} onFase={irParaFase} estreito={!!aberto && larga} />
+                                <Resumo leads={base} etapas={etapas} contas={contas} filtro={filtro} onFiltro={(f) => { fotografar(); setFiltro(f); }} onFase={irParaFase} estreito={lado} />
                             </div>
                         )}
                         {!quadro.completo && <p role="status" className="mx-3.5 rounded-[14px] bg-[#FFE7DB] px-3.5 py-2 text-[12.5px] font-semibold text-[#B23C0C] dark:bg-[#4d3024] dark:text-[#FFB595] md:ml-0">O banco ainda não recebeu a atualização do Kanban: última mensagem, prazos e encerrados não aparecem.</p>}
@@ -310,7 +345,7 @@ export function Quadro() {
                                         </button>
                                     ))}
                                 </div>
-                                <Etapa sozinha key={daVez.id} etapa={daVez} leads={porEtapa.get(daVez.id) ?? VAZIO} total={totais.get(daVez.id) ?? 0} pessoas={pessoas} agora={agora} aberto={abertoId} alvo={null} onOpcoes={onOpcoes} onAbrir={onAbrir} onPasso={onPasso} onFeito={onFeito} onMover={onMover}>
+                                <Etapa sozinha key={daVez.id} etapa={daVez} leads={porEtapa.get(daVez.id) ?? VAZIO} total={totais.get(daVez.id) ?? 0} pessoas={pessoas} agora={agora} aberto={abertoId} sugeridos={sugeridos} alvo={null} onOpcoes={onOpcoes} onAbrir={onAbrir} onPasso={onPasso} onFeito={onFeito} onPerguntar={onPerguntar} onMover={onMover}>
                                     {daVez.id === primeiraId && rodapeDaPrimeira}
                                     <button type="button" onClick={() => onOpcoes(daVez)} className={cn("min-h-11 text-[12.5px] font-bold text-[#676057] dark:text-[#a3b0c4]", FOCO)}>Opções desta etapa</button>
                                 </Etapa>
@@ -321,7 +356,7 @@ export function Quadro() {
                                 <Area id="zona:concluido" /><Area id="zona:perdeu" />
                                 <div ref={quadroRef} className="flex min-h-0 flex-1 gap-2.5 overflow-x-auto overscroll-x-contain pb-4 pr-5 [scrollbar-color:#D9CFBD_transparent] [scrollbar-width:thin] dark:[scrollbar-color:#3d4a60_transparent]">
                                     {etapas.map((e) => (
-                                        <Etapa key={e.id} etapa={e} leads={porEtapa.get(e.id) ?? VAZIO} total={totais.get(e.id) ?? 0} pessoas={pessoas} agora={agora} aberto={abertoId} alvo={alvoDe(e)} onOpcoes={onOpcoes} onAbrir={onAbrir} onPasso={onPasso} onFeito={onFeito}>
+                                        <Etapa key={e.id} etapa={e} leads={porEtapa.get(e.id) ?? VAZIO} total={totais.get(e.id) ?? 0} pessoas={pessoas} agora={agora} aberto={abertoId} sugeridos={sugeridos} alvo={alvoDe(e)} onOpcoes={onOpcoes} onAbrir={onAbrir} onPasso={onPasso} onFeito={onFeito} onPerguntar={onPerguntar}>
                                             {e.id === primeiraId && rodapeDaPrimeira}
                                         </Etapa>
                                     ))}
@@ -341,8 +376,19 @@ export function Quadro() {
                         )}
                     </>
                 )}
+                {quadro && !iaAberta && !arrasto && <Doca onAbrir={() => abrirIa()} onOrganizar={organizar} />}
+                {quadro && !iaAberta && !aberto && !arrasto && <Balao quantos={pedemAtencao} onVer={organizar} />}
             </div>
 
+            {larga && iaAberta && (
+                <aside aria-label="Assistente" className="w-[412px] shrink-0 p-3.5 pl-0 animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none"><div className="h-full overflow-hidden rounded-[28px] dark:ring-1 dark:ring-[#3d4a60]">{painelIa}</div></aside>
+            )}
+            <Sheet open={iaAberta && !larga} onOpenChange={setIaAberta}>
+                <SheetContent side={celular ? "bottom" : "right"} showCloseButton={false} aria-describedby={undefined} className={cn("gap-0 overflow-hidden border-0 bg-[#171614] p-0 dark:bg-[#0c1220]", celular ? "h-[calc(100dvh-48px)] rounded-t-[26px]" : "w-[400px] max-w-[92vw] sm:max-w-[400px]")}>
+                    <SheetTitle className="sr-only">Assistente</SheetTitle>
+                    {painelIa}
+                </SheetContent>
+            </Sheet>
             {larga && aberto && (
                 <aside aria-label="Ficha do lead" className="w-[372px] shrink-0 overflow-hidden border-l border-[#E6DDCD] animate-in slide-in-from-right-8 fade-in duration-300 motion-reduce:animate-none dark:border-[#2d3347]">{painel("coluna")}</aside>
             )}

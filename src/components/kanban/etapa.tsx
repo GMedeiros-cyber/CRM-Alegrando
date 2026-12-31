@@ -18,6 +18,8 @@ export interface EtapaProps extends AcoesDoCartao {
     pessoas: Map<string, Pessoa>;
     agora: number;
     aberto: string | null;
+    /** Leads com mudança do assistente esperando decisão. */
+    sugeridos: ReadonlySet<string>;
     /** Algo está sendo arrastado por cima. */
     alvo: "cartao" | "etapa" | null;
     onOpcoes: (e: EtapaDoQuadro) => void;
@@ -27,7 +29,7 @@ export interface EtapaProps extends AcoesDoCartao {
 }
 
 /** Cartão que se arrasta. Separado para o resto da lista não redesenhar a cada pixel. */
-const Arrastavel = memo(function Arrastavel({ lead, ...resto }: { lead: LeadDoQuadro; diasLimite: number; agora: number; atendente?: Pessoa; aberto: boolean } & AcoesDoCartao) {
+const Arrastavel = memo(function Arrastavel({ lead, ...resto }: { lead: LeadDoQuadro; diasLimite: number; agora: number; atendente?: Pessoa; aberto: boolean; sugerido: boolean } & AcoesDoCartao) {
     const { setNodeRef, listeners, isDragging } = useDraggable({ id: lead.id, data: { tipo: "cartao" } });
     return (
         <div ref={setNodeRef} {...listeners} className={cn("cursor-grab [-webkit-touch-callout:none]", isDragging && "opacity-25")}>
@@ -36,7 +38,7 @@ const Arrastavel = memo(function Arrastavel({ lead, ...resto }: { lead: LeadDoQu
     );
 });
 
-export const Etapa = memo(function Etapa({ etapa, leads, total, pessoas, agora, aberto, alvo, onOpcoes, sozinha, children, ...acoes }: EtapaProps) {
+export const Etapa = memo(function Etapa({ etapa, leads, total, pessoas, agora, aberto, sugeridos, alvo, onOpcoes, sozinha, children, ...acoes }: EtapaProps) {
     const { setNodeRef, listeners, isDragging } = useDraggable({ id: `etapa:${etapa.id}`, data: { tipo: "etapa" }, disabled: sozinha });
     const nome = nomeDaEtapa(etapa.nome), valor = somaDosPasseios(leads), vazia = leads.length === 0 && !sozinha && !children;
     const quantos = leads.length === total ? `${total}` : `${leads.length} de ${total}`;
@@ -44,8 +46,8 @@ export const Etapa = memo(function Etapa({ etapa, leads, total, pessoas, agora, 
 
     if (sozinha) {
         return (
-            <section aria-label={nome} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3.5 pb-6 pt-2.5">
-                {leads.map((l) => <Cartao key={l.id} lead={l} diasLimite={etapa.diasLimite} agora={agora} atendente={pessoas.get(l.atendenteId ?? "")} aberto={aberto === l.id} {...acoes} />)}
+            <section aria-label={nome} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3.5 pb-24 pt-2.5">
+                {leads.map((l) => <Cartao key={l.id} lead={l} diasLimite={etapa.diasLimite} agora={agora} atendente={pessoas.get(l.atendenteId ?? "")} aberto={aberto === l.id} sugerido={sugeridos.has(l.id)} {...acoes} />)}
                 {leads.length === 0 && <p className="py-10 text-center text-[13px] text-[#676057] dark:text-[#a3b0c4]">{nada}</p>}
                 {children}
             </section>
@@ -74,8 +76,8 @@ export const Etapa = memo(function Etapa({ etapa, leads, total, pessoas, agora, 
             {!vazia && (
                 <>
                     <p className="shrink-0 pb-2.5 pl-[34px] text-[12.5px] font-semibold tabular-nums text-[#676057] dark:text-[#a3b0c4]">{valor > 0 ? reais(valor) : "Sem valor ainda"}</p>
-                    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain px-2 pb-4 [scrollbar-width:none]">
-                        {leads.map((l) => <Arrastavel key={l.id} lead={l} diasLimite={etapa.diasLimite} agora={agora} atendente={pessoas.get(l.atendenteId ?? "")} aberto={aberto === l.id} {...acoes} />)}
+                    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain px-2 pb-24 [scrollbar-width:none]">
+                        {leads.map((l) => <Arrastavel key={l.id} lead={l} diasLimite={etapa.diasLimite} agora={agora} atendente={pessoas.get(l.atendenteId ?? "")} aberto={aberto === l.id} sugerido={sugeridos.has(l.id)} {...acoes} />)}
                         {leads.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-[#676057] dark:text-[#a3b0c4]">{nada}</p>}
                         {children}
                     </div>

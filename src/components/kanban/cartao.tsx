@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { ArrowLeftRight, Bot, Check, Clock, Plus, Snowflake } from "lucide-react";
+import { ArrowLeftRight, Bot, Check, Clock, Plus, Snowflake, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FOCO } from "@/components/ui/janela";
 import { AvatarLead } from "@/components/conversas/avatar-lead";
@@ -18,6 +18,7 @@ export interface AcoesDoCartao {
     onFeito: (id: string, t: TaskItem) => void;
     /** Só no celular, onde não se arrasta. */
     onMover?: (id: string) => void;
+    onPerguntar?: (id: string) => void;
 }
 
 const muda = "text-[#676057] dark:text-[#a3b0c4]";
@@ -33,12 +34,14 @@ export function Situacao({ lead, diasLimite, agora }: { lead: LeadDoQuadro; dias
     return <span className={cn("text-[12px] font-semibold", muda)}>{dias < 1 ? "Chegou hoje" : `${dias}d na etapa`}</span>;
 }
 
-export const Cartao = memo(function Cartao({ lead, diasLimite, agora, atendente, aberto, etapa, solto, onAbrir, onPasso, onFeito, onMover }: {
+export const Cartao = memo(function Cartao({ lead, diasLimite, agora, atendente, aberto, sugerido, etapa, solto, onAbrir, onPasso, onFeito, onMover, onPerguntar }: {
     lead: LeadDoQuadro;
     diasLimite: number;
     agora: number;
     atendente?: Pessoa;
     aberto?: boolean;
+    /** O assistente tem uma mudança esperando decisão neste lead. */
+    sugerido?: boolean;
     /** Nome da etapa, na lista do celular. */
     etapa?: string;
     /** A cópia que segue o mouse. */
@@ -55,6 +58,7 @@ export const Cartao = memo(function Cartao({ lead, diasLimite, agora, atendente,
                 "relative shrink-0 select-none rounded-[20px] bg-white p-3 pb-2.5 text-[#171614] transition-[box-shadow,transform] duration-150 dark:bg-[#1e2536] dark:text-white",
                 solto ? "rotate-3 scale-[1.03] cursor-grabbing shadow-[0_26px_50px_rgba(23,22,20,0.28)]" : "hover:-translate-y-px hover:shadow-[0_8px_22px_rgba(23,22,20,0.11)] motion-reduce:hover:translate-y-0",
                 aberto && "ring-2 ring-inset ring-[#FF6B2C]",
+                sugerido && !aberto && "outline-2 -outline-offset-2 outline-dashed outline-[#FF6B2C]",
             )}
         >
             {/* O cartão inteiro abre a ficha; os botões de dentro ficam por cima. */}
@@ -107,6 +111,11 @@ export const Cartao = memo(function Cartao({ lead, diasLimite, agora, atendente,
                     {lead.labels.length > 0 && <span className="sr-only">Tags: {lead.labels.map((t) => t.name).join(", ")}</span>}
                 </span>
                 {lead.iaAtiva && <span title="A Jade está respondendo" className="flex items-center gap-1 text-[12px] font-semibold text-[#3B56A6] dark:text-[#B9C9F5]"><Bot className="h-3.5 w-3.5" />Jade</span>}
+                {onPerguntar && !solto && (
+                    <button type="button" onClick={() => onPerguntar(lead.id)} aria-label={`Perguntar ao assistente sobre ${nome}`} title="Perguntar ao assistente" className={cn("pointer-events-auto -my-1 flex h-8 w-8 items-center justify-center rounded-[11px] text-[#B23C0C] transition-colors hover:bg-[#FFE7DB] dark:text-[#FFB595] dark:hover:bg-[#4d3024] [@media(hover:none)]:h-10 [@media(hover:none)]:w-10", !onMover && "-mr-1", FOCO)}>
+                        <Sparkles className="h-4 w-4" />
+                    </button>
+                )}
                 {onMover && (
                     <button type="button" onClick={() => onMover(lead.id)} aria-label={`Mover ${nome}`} className={cn("pointer-events-auto ml-1 flex h-10 items-center gap-1.5 rounded-full bg-[#EFE8DB] px-4 text-[12.5px] font-bold dark:bg-[#2d3347]", FOCO)}>
                         <ArrowLeftRight className="h-3.5 w-3.5" />Mover

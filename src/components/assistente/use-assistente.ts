@@ -1,0 +1,152 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { confirmarAcoesDaIa, desfazerAcaoDaIa, recusarAcoesDaIa } from "@/lib/actions/ia";
+import type { Acao, EventoDaIa, FalaDaConversa } from "@/lib/ia/eventos";
+
+export type Rascunho = { leadId: string; telefone: string; nome: string; texto: string };
+export type Fala =
+    | { id: number; de: "pessoa"; texto: string }
+    | { id: number; de: "assistente"; texto: string; acoes: Acao[]; rascunhos: Rascunho[]; passo: string | null; erro: string | null };
+type Resposta = Extract<Fala, { de: "assistente" }>;
+export type LeadDaPergunta = { id: string; nome: string };
+
+const SEM_REDE = "Confira a internet e tente de novo.";
+/** De dez em dez: cinquenta mudanças numa ida só passariam do tempo do servidor. */
+const POR_IDA = 10;
+
+/**
+ * A conversa com o Assistente. Mora fora do painel para continuar de pé quando
+ * ele fecha, por exemplo ao abrir a ficha de um lead citado.
+ */
+export function useAssistente({ onMudou, onFeito }: {
+    /** Algo mudou no banco: releia. */
+    onMudou: () => void;
+    onFeito: (texto: string, desfazer?: () => void) => void;
+}) {
+    const [falas, setFalas] = useState<Fala[]>([]);
+    const [lead, setLead] = useState<LeadDaPergunta | null>(null);
+    const [ocupado, setOcupado] = useState(false);
+    const [decidindo, setDecidindo] = useState(false);
+    const falasRef = useRef(falas);
+    const proximo = useRef(1);
+    const parada = useRef<AbortController | null>(null);
+
+    const por = useCallback((f: (l: Fala[]) => Fala[]) => { falasRef.current = f(falasRef.current); setFalas(falasRef.current); }, []);
+    const naResposta = useCallback((id: number, f: (r: Resposta) => Partial<Resposta>) => por((l) => l.map((x) => (x.id === id && x.de === "assistente" ? { ...x, ...f(x) } : x))), [por]);
+    useEffect(() => () => parada.current?.abort(), []);
+
+    const perguntar = useCallback(async (pergunta: string, sobre?: LeadDaPergunta | null) => {
+        const texto = pergunta.trim();
+        if (!texto || parada.current) return;
+        const alvo = sobre === undefined ? lead : sobre;
+        if (sobre !== undefined) setLead(sobre);
+        // Resposta que falhou não vira histórico: o modelo leria o aviso de erro como fala dele.
+        const antigas: FalaDaConversa[] = falasRef.current.filter((f) => f.texto).map((f) => ({ de: f.de, texto: f.texto.slice(0, 8000) }));
+        const pedidos = [...new Set(falasRef.current.flatMap((f) => (f.de === "assistente" ? f.acoes.map((a) => a.pedidoId) : [])))];
+        const id = proximo.current++, idDela = proximo.current++, corte = parada.current = new AbortController();
+        por((l) => [...l, { id, de: "pessoa", texto }, { id: idDela, de: "assistente", texto: "", acoes: [], rascunhos: [], passo: "Pensando", erro: null }]);
+        setOcupado(true);
+
+        const recebe = (e: EventoDaIa) => naResposta(idDela, (r) => {
+            switch (e.tipo) {
+                case "texto": return { texto: r.texto + e.texto, passo: null };
+                case "passo": return { passo: e.texto };
+                case "acao": return { acoes: [...r.acoes, e.acao] };
+                case "rascunho": return { rascunhos: [...r.rascunhos, { leadId: e.leadId, telefone: e.telefone, nome: e.nome, texto: e.texto }] };
+                case "erro": return { erro: e.texto, passo: null };
+                case "fim": return { passo: null };
+            }
+        });
+        try {
+            const res = await fetch("/api/ia/conversa", {
+                method: "POST", headers: { "content-type": "application/json" }, signal: corte.signal,
+                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, pedidos: pedidos.slice(-20) }),
+            });
+            if (!res.ok || !res.body) {
+                const r = (await res.json().catch(() => null)) as { error?: string } | null;
+                recebe({ tipo: "erro", texto: r?.error ?? "O assistente não respondeu agora. Tente de novo." });
+            } else {
+                const leitor = res.body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader();
+                let resto = "", terminou = false;
+                for (;;) {
+                    const { done, value } = await leitor.read();
+                    const partes = (resto + (value ?? "")).split("\n");
+                    resto = partes.pop()!;
+                    for (const p of partes) if (p) { const e = JSON.parse(p) as EventoDaIa; terminou ||= e.tipo === "fim" || e.tipo === "erro"; recebe(e); }
+                    if (done) break;
+                }
+                // O servidor passou do tempo: sem aviso, a resposta cortada pareceria inteira.
+                if (!terminou) recebe({ tipo: "erro", texto: "A resposta foi cortada no meio. Tente de novo." });
+            }
+        } catch {
+            if (corte.signal.aborted) naResposta(idDela, (r) => ({ passo: null, erro: r.texto || r.acoes.length ? null : "Você parou a resposta." }));
+            else recebe({ tipo: "erro", texto: `Não deu para falar com o assistente. ${SEM_REDE}` });
+        }
+        if (parada.current === corte) { parada.current = null; setOcupado(false); }
+    }, [lead, naResposta, por]);
+
+    const parar = useCallback(() => parada.current?.abort(), []);
+    const nova = useCallback(() => {
+        parada.current?.abort();
+        parada.current = null;
+        setOcupado(false);
+        const pendentes = falasRef.current.flatMap((f) => (f.de === "assistente" ? f.acoes.filter((a) => a.situacao === "pendente").map((a) => a.id) : []));
+        for (let i = 0; i < pendentes.length; i += 50) void recusarAcoesDaIa(pendentes.slice(i, i + 50)).catch(() => { /* vencem sozinhas em uma hora */ });
+        por(() => []);
+    }, [por]);
+
+    const marcar = useCallback((ids: string[], m: Partial<Acao>) => por((l) => l.map((f) => (f.de === "assistente" ? { ...f, acoes: f.acoes.map((a) => (ids.includes(a.id) ? { ...a, ...m } : a)) } : f))), [por]);
+
+    const desfazer = useCallback(async (ids: string[]) => {
+        setDecidindo(true);
+        let falhas = 0;
+        // De trás para a frente: a segunda mudança pode ter partido da primeira.
+        for (const id of [...ids].reverse()) {
+            const r = await desfazerAcaoDaIa(id).catch(() => ({ ok: false as const, error: `Não deu para desfazer. ${SEM_REDE}` }));
+            if (r.ok) marcar([id], { situacao: "desfeita", podeDesfazer: false, erro: null });
+            else { falhas++; marcar([id], { erro: r.error }); }
+        }
+        setDecidindo(false);
+        onMudou();
+        if (!falhas) onFeito(ids.length === 1 ? "Mudança desfeita" : `${ids.length} mudanças desfeitas`);
+    }, [marcar, onFeito, onMudou]);
+
+    /** `sim` executa; `nao` fica registrado como recusado. */
+    const decidir = useCallback(async (sim: Acao[], nao: Acao[]) => {
+        setDecidindo(true);
+        if (nao.length) {
+            const r = await recusarAcoesDaIa(nao.map((a) => a.id)).catch(() => ({ ok: false }));
+            // Sem registro ela continua sem rodar, que é o que a pessoa quer.
+            if (!r.ok) console.warn("[assistente] a recusa não foi registrada");
+            marcar(nao.map((a) => a.id), { situacao: "recusada" });
+        }
+        const feitas: string[] = [];
+        for (let i = 0; i < sim.length; i += POR_IDA) {
+            const ids = sim.slice(i, i + POR_IDA).map((a) => a.id);
+            marcar(ids, { situacao: "executando" });
+            const r = await confirmarAcoesDaIa(ids).catch(() => null);
+            if (!Array.isArray(r)) {
+                // Sem resposta não dá para saber o que rodou: o quadro relido é que diz.
+                marcar(ids, { situacao: "falhou", erro: r ? r.error : "Sem resposta do servidor. Confira no quadro se mudou." });
+                continue;
+            }
+            for (const d of r) {
+                if (d.ok) feitas.push(d.id);
+                marcar([d.id], d.ok ? { situacao: "feita" } : { situacao: "falhou", erro: d.error });
+            }
+        }
+        setDecidindo(false);
+        if (!sim.length) return;
+        onMudou();
+        if (!feitas.length) return;
+        const voltam = sim.filter((a) => feitas.includes(a.id) && a.temVolta).map((a) => a.id);
+        onFeito(feitas.length === 1 ? `Feito: ${sim.find((a) => a.id === feitas[0])!.alvo}` : `${feitas.length} mudanças feitas`, voltam.length === feitas.length ? () => void desfazer(voltam) : undefined);
+    }, [desfazer, marcar, onFeito, onMudou]);
+
+    /** Leads com mudança de etapa esperando decisão: o quadro marca cada um. */
+    const sugeridos = useMemo(() => new Set(falas.flatMap((f) => (f.de === "assistente" ? f.acoes.filter((a) => a.situacao === "pendente" && a.leadId).map((a) => a.leadId!) : []))), [falas]);
+
+    return { falas, lead, setLead, ocupado, decidindo, perguntar, parar, nova, decidir, desfazer, sugeridos };
+}
+export type UsoDoAssistente = ReturnType<typeof useAssistente>;

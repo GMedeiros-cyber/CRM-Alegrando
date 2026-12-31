@@ -56,6 +56,7 @@ import type { Label, LabelColor, LeadLabel } from "@/lib/types/labels";
 import { EmailComposeModal } from "@/components/emails/email-compose-modal";
 import { listLeadsWithUnreadEmail } from "@/lib/actions/emails";
 import { ignorarSeForPortalDeEmail } from "@/components/emails/portal-guards";
+import { pegarRascunhoDaIa } from "@/lib/rascunho-da-ia";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { useMidia } from "@/hooks/useMidia";
 import { isGooglePickerOpen } from "@/components/emails/drive-picker-button";
@@ -461,6 +462,15 @@ export function ConversasLayout() {
         resposta: import("@/lib/actions/leads").LeadMessage | null;
     };
     const rascunhos = useRef<Map<string, Rascunho>>(new Map());
+    // Texto que o Assistente escreveu no Kanban e a pessoa trouxe para revisar.
+    useEffect(() => {
+        const r = pegarRascunhoDaIa();
+        if (!r) return;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- o texto mora no navegador, o servidor não tem
+        if (r.telefone === initialTelefone) setChatMessage(r.texto);
+        else rascunhos.current.set(r.telefone, { texto: r.texto, anexos: [], audio: null, resposta: null });
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao abrir a tela
+    }, []);
     const rascunhoAtual = useRef<Rascunho>({ texto: "", anexos: [], audio: null, resposta: null });
     useEffect(() => {
         rascunhoAtual.current = {

@@ -4,6 +4,10 @@
  * O CRM roda o código de verdade contra ele: server actions, rotas, webhook e
  * tempo real. Nada sai da máquina, e cada teste começa com os mesmos dados.
  *
+ * A OpenAI também é de mentira: cada volta do modelo é um passo do `roteiro` que
+ * o teste escreve. Prova o caminho inteiro, menos se o modelo de verdade escolhe
+ * bem as funções.
+ *
  * O que ele NÃO prova: o SQL das funções do Postgres e as permissões (RLS), que
  * aqui são imitados. Isso quem confere é `banco-de-teste.mjs`.
  */
@@ -19,6 +23,7 @@ let arquivos; // R2 e Storage: chave → { tipo, corpo }
 let saidas; // o que sairia para o mundo: { para, rota, corpo }
 let regras; // falhas pedidas pelo teste
 let consultas;
+let ia; // { roteiro: passos que o modelo vai dar, pedidos: o que chegou nele }
 let RELOGIO = 0;
 const sockets = new Set();
 
@@ -39,6 +44,7 @@ function zerar() {
     saidas = [];
     regras = { recusar: [], quebrar: [], surdo: false, lento: 0, atrasar: null };
     consultas = [];
+    ia = { roteiro: [], pedidos: [] };
 }
 zerar();
 
@@ -295,7 +301,29 @@ function arquivo(q, r, chave, corpo) {
     r.end(q.method === "HEAD" ? undefined : a.corpo);
 }
 
+/** Passo do roteiro: `{ texto }`, `{ funcoes: [[nome, args]] }`, `{ recusa: [status, corpo] }`, `{ corta: true }` ou `{ espera: ms }` junto de qualquer um. */
+async function openai(r, corpo) {
+    ia.pedidos.push(JSON.parse(corpo));
+    const passo = ia.roteiro.shift() ?? { texto: "Sem roteiro." };
+    if (passo.espera) await new Promise((ok) => setTimeout(ok, passo.espera));
+    if (passo.recusa) { r.statusCode = passo.recusa[0]; r.setHeader("content-type", "application/json"); return r.end(JSON.stringify({ error: { code: passo.recusa[1], message: passo.recusa[1] } })); }
+    r.setHeader("content-type", "text/event-stream");
+    const manda = (type, resto = {}) => r.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...resto })}\n\n`);
+    manda("response.created", { response: { status: "in_progress" } });
+    manda("response.output_item.done", { item: { type: "reasoning", id: `rs_${randomUUID()}`, summary: [], encrypted_content: "cifrado" } });
+    if (passo.texto) {
+        for (const delta of passo.texto.match(/.{1,12}/gs)) { manda("response.output_text.delta", { delta }); await new Promise((ok) => setTimeout(ok, 4)); }
+        if (passo.corta) return r.end();
+        manda("response.output_item.done", { item: { type: "message", id: `msg_${randomUUID()}`, role: "assistant", content: [{ type: "output_text", text: passo.texto }] } });
+    }
+    for (const [name, args] of passo.funcoes ?? []) manda("response.output_item.done", { item: { type: "function_call", id: `fc_${randomUUID()}`, call_id: `call_${randomUUID()}`, name, arguments: JSON.stringify(args) } });
+    manda("response.completed", { response: { status: "completed", usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 50 } } } });
+    r.end();
+}
+
 const COMANDOS = {
+    roteiro: (passos) => { ia.roteiro.push(...passos); return {}; },
+    "pedidos-ia": () => ia.pedidos,
     zerar: () => { zerar(); return {}; },
     tabela: ({ nome }) => T[nome],
     inserir: ({ nome, linha, avisa }) => inserir(nome, linha, { avisa }),
@@ -326,6 +354,7 @@ const servidor = http.createServer((q, r) => {
                 // `depois`: lê agora e entrega tarde, como uma rede lenta. A resposta chega velha.
                 if (depois) { const fim = r.end.bind(r); r.end = (...a) => setTimeout(() => fim(...a), ms); } else await new Promise((ok) => setTimeout(ok, ms));
             }
+            if (via === "/openai/v1/responses") return await openai(r, corpo);
             if (via.startsWith("/rest/v1/")) return rest(q, r, url, corpo);
             if (via.startsWith("/zapi/") || via.startsWith("/n8n/")) {
                 const para = via.startsWith("/zapi/") ? "whatsapp" : "n8n";

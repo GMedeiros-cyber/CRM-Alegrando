@@ -16,16 +16,21 @@ import { banco, Recusa, type Ferramenta, type Json, type Mudanca } from "./tipos
 
 export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...MUDANCAS_DO_KANBAN].map((f) => [f.nome, f]));
 
+/** Toda mudança leva o motivo, que a pessoa lê antes de confirmar. Fica guardado junto dos argumentos. */
+const PORQUE = { porque: z.string().trim().max(200).optional().describe("o fato que justifica, em até 12 palavras") };
+const esquemaDe = (f: Ferramenta) => (f.tipo === "mudar" ? f.esquema.extend(PORQUE) : f.esquema).strict();
+
 /** Nome, descrição e JSON Schema de cada função: é o que qualquer modelo recebe. */
-export const paraOModelo = () => [...FERRAMENTAS.values()].map((f) => ({ nome: f.nome, descricao: f.descricao, parametros: z.toJSONSchema(f.esquema) }));
+export const paraOModelo = () => [...FERRAMENTAS.values()].map((f) => ({ nome: f.nome, descricao: f.descricao, parametros: z.toJSONSchema(esquemaDe(f)) }));
 
 /** Pedido parado por mais que isto não roda: a pessoa já não lembra do contexto. */
 const VALIDADE_MS = 60 * 60_000;
 const MAXIMO_DE_UMA_VEZ = 50;
 
 export type Acao = {
-    id: string; pedidoId: string; ferramenta: string; alvo: string; resumo: string; aviso: string | null; cuidado: boolean;
-    situacao: "pendente" | "executando" | "feita" | "recusada" | "falhou" | "desfeita"; erro: string | null; podeDesfazer: boolean; em: string;
+    id: string; pedidoId: string; ferramenta: string; leadId: string | null; alvo: string; resumo: string; porque: string | null; aviso: string | null; cuidado: boolean;
+    situacao: "pendente" | "executando" | "feita" | "recusada" | "falhou" | "desfeita"; erro: string | null; /** Existe volta para este tipo de mudança. */
+    temVolta: boolean; podeDesfazer: boolean; em: string;
 };
 type Linha = {
     id: string; created_at: string; pedido_id: string; usuario: string; ferramenta: string; argumentos: Record<string, unknown>; alvo: string; resumo: string; aviso: string | null;
@@ -34,8 +39,10 @@ type Linha = {
 export type Decisao = { id: string; ok: true } | { id: string; ok: false; error: string };
 
 const mudancaDe = (nome: string): Mudanca | null => { const f = FERRAMENTAS.get(nome); return f?.tipo === "mudar" ? f : null; };
+const textoOuNada = (v: unknown) => (typeof v === "string" && v ? v : null);
 export const paraAcao = (l: Linha): Acao => ({
-    id: l.id, pedidoId: l.pedido_id, ferramenta: l.ferramenta, alvo: l.alvo, resumo: l.resumo, aviso: l.aviso, cuidado: l.cuidado, situacao: l.situacao, erro: l.erro,
+    id: l.id, pedidoId: l.pedido_id, ferramenta: l.ferramenta, leadId: textoOuNada(l.argumentos.lead_id), alvo: l.alvo, resumo: l.resumo, porque: textoOuNada(l.argumentos.porque), aviso: l.aviso, cuidado: l.cuidado, situacao: l.situacao, erro: l.erro,
+    temVolta: !!mudancaDe(l.ferramenta)?.desfazer,
     podeDesfazer: l.situacao === "feita" && !!mudancaDe(l.ferramenta)?.desfazer, em: l.created_at,
 });
 
@@ -58,7 +65,7 @@ export async function usar(nome: string, argumentos: unknown, pedidoId: string):
     const usuario = await requireAuth();
     const f = FERRAMENTAS.get(nome);
     if (!f) return { ok: false, error: "Esta função não existe." };
-    const lidos = f.esquema.strict().safeParse(argumentos);
+    const lidos = esquemaDe(f).safeParse(argumentos);
     if (!lidos.success) return { ok: false, error: lidos.error.issues.map((i) => `${i.path.join(".") || "pedido"}: ${i.message}`).join("; ") };
     try {
         if (f.tipo === "ler") return { ok: true, dados: await f.ler(lidos.data) };
@@ -89,7 +96,7 @@ async function executarUma(id: string, usuario: string): Promise<Decisao> {
         const f = mudancaDe(linha.ferramenta);
         if (!f) throw new Recusa("Esta função não existe mais.");
         if (Date.now() - Date.parse(linha.created_at) > VALIDADE_MS) throw new Recusa("Este pedido é de mais de uma hora atrás. Peça de novo.");
-        const args = f.esquema.parse(linha.argumentos);
+        const args = esquemaDe(f).parse(linha.argumentos);
         const agora = await f.ver(args);
         if (!igual(agora.estado, linha.antes)) throw new Recusa(`${linha.alvo} mudou depois do pedido. Peça de novo para eu ver como está.`);
         const saida = (await f.fazer(args, linha.antes)) ?? null;
@@ -135,7 +142,7 @@ export async function desfazer(id: string): Promise<Decisao> {
         if (!linha) return { id, ok: false, error: "Esta ação não pode ser desfeita." };
         const f = mudancaDe(linha.ferramenta);
         if (!f?.desfazer) throw new Recusa("Esta ação não pode ser desfeita.");
-        const args = f.esquema.parse(linha.argumentos);
+        const args = esquemaDe(f).parse(linha.argumentos);
         const agora = await f.ver(args, linha.saida ?? undefined);
         if (!igual(agora.estado, linha.depois)) throw new Recusa(`${linha.alvo} mudou depois disso, então não desfiz.`);
         await f.desfazer(args, linha.antes, linha.saida);
@@ -148,6 +155,15 @@ export async function desfazer(id: string): Promise<Decisao> {
         if (linha) { const { error } = await mudarLinha(id, { situacao: "feita" }); if (error) console.error("[ia] registrar:", error.message); }
         return { id, ok: false, error: texto };
     }
+}
+
+/** O que já foi proposto numa conversa, para o modelo saber o que a pessoa decidiu. */
+export async function decididasEm(pedidos: string[]): Promise<{ alvo: string; resumo: string; situacao: string }[]> {
+    const usuario = await requireAuth();
+    if (!pedidos.length) return [];
+    const { data, error } = await banco().from("ia_acoes").select("alvo, resumo, situacao").in("pedido_id", pedidos).eq("usuario", usuario).order("created_at", { ascending: true }).limit(60);
+    if (error) { console.error("[ia] decididasEm:", error.message); return []; }
+    return data as { alvo: string; resumo: string; situacao: string }[];
 }
 
 /** O que ainda espera decisão e o que aconteceu, para a tela remontar ao recarregar. */

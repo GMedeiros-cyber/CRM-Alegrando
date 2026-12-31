@@ -6,6 +6,8 @@ export const TEL = (n: number) => `5511900000${String(n).padStart(3, "0")}`;
 type Linha = Record<string, unknown> & { id: string };
 export type Saida = { para: "whatsapp" | "n8n"; rota: string; metodo: string; corpo: Record<string, unknown> };
 
+export type PassoDaIa = { texto?: string; funcoes?: [string, object][]; recusa?: [number, string]; corta?: boolean; espera?: number };
+
 const URL_BANCO = process.env.URL_BANCO!;
 async function pedir<T>(comando: string, corpo: unknown = {}): Promise<T> {
     const r = await fetch(`${URL_BANCO}/_teste/${comando}`, { method: "POST", body: JSON.stringify(corpo) });
@@ -25,6 +27,9 @@ export const mundo = {
     regras: (r: { recusar?: string[]; quebrar?: string[]; surdo?: boolean; lento?: number; atrasar?: { em: string; ms: number; depois?: boolean } | null }) => pedir("regras", r),
     saidas: () => pedir<Saida[]>("saidas"),
     whatsapp: async (rota?: string) => (await pedir<Saida[]>("saidas")).filter((s) => s.para === "whatsapp" && (!rota || s.rota === rota)),
+    /** O que a OpenAI de mentira vai responder, na ordem. */
+    roteiro: (...passos: PassoDaIa[]) => pedir("roteiro", passos),
+    pedidosDaIa: () => pedir<{ model: string; store: boolean; instructions: string; input: Record<string, unknown>[]; tools: { name: string }[]; tool_choice: string }[]>("pedidos-ia"),
     consultas: () => pedir<string[]>("consultas"),
     arquivo: (chave: string, tipo: string, corpo: Buffer) => pedir("arquivo", { chave, tipo, base64: corpo.toString("base64") }),
     arquivos: () => pedir<{ chave: string; tipo: string; tamanho: number }[]>("arquivos"),
@@ -109,6 +114,8 @@ export const test = base.extend<{ c: Conversas; erros: { permitir: (r: RegExp) =
         // teste dá o mesmo resultado sem internet.
         await page.context().route(FORA, (r) => r.abort());
         // WebGL travou o Chrome do Windows por mais de 10 s (liquid-glass/README.md).
+        // O convite do Assistente aparece uma vez por dia e cobriria os cartões. O cenário dele limpa isto.
+        await page.addInitScript(() => { if (!sessionStorage.getItem("com-convite")) localStorage.setItem("crm_ia_balao", new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })); });
         await page.addInitScript(() => {
             const original = HTMLCanvasElement.prototype.getContext;
             HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
@@ -116,9 +123,11 @@ export const test = base.extend<{ c: Conversas; erros: { permitir: (r: RegExp) =
                 return (original as (...x: unknown[]) => unknown).apply(this, a);
             } as typeof original;
         });
-        // Sair da página cancela o que estava carregando; isso não é defeito.
-        const saidas: number[] = [], cancelados: { texto: string; em: number }[] = [];
-        page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) saidas.push(Date.now()); });
+        // Sair da página cancela o que estava carregando; isso não é defeito. Vale do
+        // pedido da página nova até ela abrir, porque num PC ocupado isso passou de 5 s.
+        const saidas: { de: number; ate: number }[] = [], cancelados: { texto: string; em: number }[] = [];
+        page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) saidas.push({ de: Date.now(), ate: Infinity }); });
+        page.on("domcontentloaded", () => { const s = saidas.at(-1); if (s?.ate === Infinity) s.ate = Date.now(); });
         const vistos: string[] = [], permitidos = [...IGNORAR];
         page.on("pageerror", (e) => vistos.push(`${e.message}\n${e.stack?.split("\n").slice(1, 4).join("\n")}`));
         page.on("console", (m) => { if (m.type() === "error" && !FORA.test(m.location().url) && !soIdDoRadix(m.text())) {
@@ -126,7 +135,7 @@ export const test = base.extend<{ c: Conversas; erros: { permitir: (r: RegExp) =
             else vistos.push(`${m.text()} ${m.location().url}`);
         } });
         await use({ permitir: (r) => permitidos.push(r) });
-        vistos.push(...cancelados.filter((c) => !saidas.some((s) => Math.abs(s - c.em) < 1500)).map((c) => c.texto));
+        vistos.push(...cancelados.filter((c) => !saidas.some((s) => c.em > s.de - 1500 && c.em < s.ate + 1500)).map((c) => c.texto));
         expect(vistos.filter((v) => !permitidos.some((r) => r.test(v))), "erros no console").toEqual([]);
     }, { auto: true }],
     c: async ({ page }, use) => use(new Conversas(page)),

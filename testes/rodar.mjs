@@ -76,6 +76,7 @@ function ambiente(banco, crm) {
         NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: "teste", SUPABASE_SERVICE_ROLE_KEY: "teste",
         WHATSAPP_SIMULADO: "true", WHATSAPP_SIMULADO_URL: url,
         ZAPI_INSTANCE: "teste", ZAPI_TOKEN: "token-de-teste", ZAPI_CLIENT_TOKEN: "teste",
+        OPENAI_API_KEY: "teste", OPENAI_URL: `${url}/openai`, IA_MODELO: "",
         N8N_EMAIL_WEBHOOK_URL: `${url}/n8n/email`, N8N_ZAPI_WEBHOOK_URL: `${url}/n8n/zapi`,
         R2_ENDPOINT: url, R2_ACCOUNT_ID: "teste", R2_BUCKET_NAME: "midia", R2_PUBLIC_URL: `${url}/midia`, R2_ACCESS_KEY_ID: "teste", R2_SECRET_ACCESS_KEY: "teste",
     });

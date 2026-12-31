@@ -115,6 +115,19 @@ test("leitura que falha diz que falhou, em vez de dizer que não há nada", asyn
     await recusa("ver_lead", { lead_id: LEAD(0) }, /Não deu para ler as tarefas/);
 });
 
+test("rascunho volta para a tela e não envia nada", async () => {
+    const r = await ler<{ rascunho: { telefone: string; texto: string } }>("rascunhar_resposta", { lead_id: LEAD(0), texto: "Oi!" });
+    assert.deepEqual([r.rascunho.telefone, r.rascunho.texto], [TEL(0), "Oi!"]);
+    assert.equal((await mundo.whatsapp()).length, 0);
+});
+test("o motivo acompanha a mudança até o registro", async () => {
+    const a = await pedir("mover_lead", { lead_id: LEAD(0), etapa_id: ETAPA(2), porque: "a direção aprovou" });
+    assert.equal(a.porque, "a direção aprovou");
+    await decide(a);
+    const h = await ultimasAcoes();
+    assert.ok(h.ok && h.acoes[0].porque === "a direção aprovou" && h.acoes[0].situacao === "feita");
+});
+
 // --------------------------------------------------------------- cartões
 const daEtapa = (n: number) => async () => { const l = await lead(n); return { etapa: l.kanban_column_id, desde: l.etapa_desde ?? null, fora: l.fora_do_funil_em ?? null, motivo: l.fora_do_funil_motivo ?? null }; };
 test("mover_lead", async () => {
