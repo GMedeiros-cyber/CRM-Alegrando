@@ -52,6 +52,7 @@ const PADRAO = {
     lead_tasks: () => ({ done: false, prazo: null }),
     kanban_columns: () => ({ slug: null, fase: null, dias_limite: 14 }),
     respostas_rapidas: () => ({ ordem: 0, ativo: true }),
+    ia_acoes: () => ({ situacao: "pendente", aviso: null, cuidado: false, antes: null, depois: null, saida: null, erro: null, decidida_em: null }),
     email_sends: () => ({ status: "pending", sent_at: null, error_message: null }),
 };
 const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"] };
@@ -205,7 +206,11 @@ function avisar(tipo, tabela, linha) {
         w.send(JSON.stringify([junta, null, topico, "postgres_changes", { ids, data }]));
     }
 }
+/** O jsonb não guarda a ordem das chaves: as curtas vêm primeiro. */
+const jsonb = (v) => (Array.isArray(v) ? v.map(jsonb) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([k, x]) => [k, jsonb(x)])) : v);
+const comoGuarda = (tabela, linha) => (tabela === "ia_acoes" ? jsonb(linha) : linha);
 function inserir(tabela, linha, { avisa = true } = {}) {
+    linha = comoGuarda(tabela, linha);
     const nova = { id: randomUUID(), created_at: agora(), updated_at: agora(), ...PADRAO[tabela]?.(), ...linha };
     T[tabela].push(nova);
     if (avisa) avisar("INSERT", tabela, nova);
@@ -263,7 +268,7 @@ function rest(q, r, url, corpo) {
         r.statusCode = 201;
     } else {
         linhas = filtrar(T[nome], p);
-        if (q.method === "PATCH") linhas.forEach((l) => { const antes = { ...l }; Object.assign(l, json); GATILHO[nome]?.(l, antes); avisar("UPDATE", nome, l); });
+        if (q.method === "PATCH") linhas.forEach((l) => { const antes = { ...l }; Object.assign(l, comoGuarda(nome, json)); GATILHO[nome]?.(l, antes); avisar("UPDATE", nome, l); });
         if (q.method === "DELETE") apagar(nome, linhas);
     }
     const total = linhas.length;

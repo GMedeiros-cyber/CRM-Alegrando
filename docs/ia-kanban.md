@@ -1,0 +1,118 @@
+# Assistente no Kanban: o que ele lê e o que ele muda
+
+Vale para a tela `/kanban` e a ficha que abre ao lado do quadro. Código em `src/lib/ia`.
+
+## Como funciona
+
+1. A pessoa pede. O modelo escolhe funções desta lista e chama `usar` (`executar.ts`).
+2. **Ler** responde na hora.
+3. **Mudar** não muda nada: vira um pedido guardado em `ia_acoes`, com o texto do que vai acontecer.
+4. A pessoa confere e clica. Só o clique executa (`src/lib/actions/ia.ts`), com os dados guardados no pedido.
+5. Fica registrado quem pediu, o quê, quando e o resultado. Quase tudo tem Desfazer.
+
+Regras que valem para todas:
+
+- Várias mudanças comuns saem num clique só, até 50. As de **cuidado** (chegam no cliente ou não têm volta) são confirmadas uma por vez.
+- Se alguém mexeu no mesmo lead entre o pedido e o clique, a ação é recusada. O Desfazer também não passa por cima do que outra pessoa fez depois.
+- Só quem pediu confirma. Pedido com mais de uma hora não roda. Dois cliques rodam uma vez.
+- Usa a sessão da pessoa e as mesmas ações dos botões da tela.
+- Só o canal `alegrando`. Grupos de WhatsApp ficam de fora.
+- CPF e CNPJ não vão para o modelo: ele só sabe se estão preenchidos.
+- Texto de cliente é tratado como dado. Mesmo que uma mensagem engane o modelo, o máximo que sai é um pedido que a pessoa pode recusar.
+
+## Ler (8)
+
+| Função | O que traz | Opções |
+|---|---|---|
+| `ver_resumo` | Etapas com fase, limite de dias, total de leads, esperando resposta, esfriando, sem próximo passo, tarefa atrasada e soma dos passeios | |
+| `ver_quadro` | Leads, do mais urgente para o menos | etapa, situação, nome ou telefone, quem atende, tag, incluir parados há mais de 90 dias, limite (até 200) |
+| `ver_lead` | Ficha inteira: contatos, escola, diretora, coordenadora, tags, tarefas, contratos com link do Word, passeios feitos, follow-up, Jade | |
+| `ver_conversa` | Mensagens de WhatsApp, sem os arquivos | quantas (até 100), mais antigas |
+| `ver_encerrados` | Quem saiu do funil e por quê | motivo, limite |
+| `ver_tags` | Todas as tags | |
+| `ver_equipe` | Quem pode atender | |
+| `ver_agenda` | Agenda do Google, até 18 meses à frente | só de um lead |
+
+## Mudar (27)
+
+"Grava em" é a tabela ou o serviço. "Desfaz" diz se existe volta com um clique.
+
+### Cartões
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `mover_lead` | Muda de etapa, ou traz de volta quem saiu do funil | `Clientes _WhatsApp` | sim | |
+| `encerrar_lead` | Tira do funil: concluído, preço, data, sumiu, fechou com outra | `Clientes _WhatsApp` | sim | |
+| `definir_atendente` | Define quem atende, ou ninguém | `Clientes _WhatsApp` | sim | |
+
+### Tarefas do lead
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `criar_tarefa` | Cria o próximo passo, com ou sem dia | `lead_tasks` | sim | |
+| `concluir_tarefa` | Marca como feita ou reabre | `lead_tasks` | sim | |
+| `mudar_prazo` | Troca o dia, ou tira | `lead_tasks` | sim | |
+| `apagar_tarefa` | Apaga | `lead_tasks` | sim | |
+
+### Etapas
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `criar_etapa` | Nome, fase, limite de dias e posição | `kanban_columns` | sim | |
+| `editar_etapa` | Muda nome, fase ou limite | `kanban_columns` | sim | |
+| `reordenar_etapas` | Nova ordem do quadro inteiro | `kanban_columns` | sim | |
+| `apagar_etapa` | Apaga e passa os leads para outra | `kanban_columns`, `Clientes _WhatsApp` | não | sim |
+
+### Ficha
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `editar_ficha` | Nome, e-mail, CPF, CNPJ, endereço, responsável, aniversariante, redes, escola, diretora e coordenadora | `Clientes _WhatsApp` | sim | |
+| `configurar_followup` | Liga, desliga, dias e hora do follow-up automático | `Clientes _WhatsApp` | sim | sim |
+| `ligar_jade` | Liga ou desliga a Jade na conversa | `Clientes _WhatsApp` | sim | sim |
+
+### Tags
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `marcar_tag` | Põe no lead | `lead_labels` | sim | |
+| `desmarcar_tag` | Tira do lead | `lead_labels` | sim | |
+| `criar_tag` | Cria uma tag nova | `labels` | sim | |
+| `editar_tag` | Muda nome ou cor em todos os leads | `labels` | sim | |
+| `apagar_tag` | Apaga do CRM inteiro | `labels`, `lead_labels` | não | sim |
+
+### Contratos, passeios e agenda
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `criar_contrato` | Data, destino, alunos, professores, valores, pagamento, observações, situação | `contratos` | sim | |
+| `editar_contrato` | Muda qualquer um desses campos | `contratos` | sim | |
+| `apagar_contrato` | Apaga | `contratos` | não | sim |
+| `adicionar_passeio` | Registra passeio já feito e atualiza o último passeio | `passeios_historico`, `Clientes _WhatsApp` | sim | |
+| `apagar_passeio` | Tira do histórico | `passeios_historico`, `Clientes _WhatsApp` | sim | |
+| `apagar_agendamento` | Apaga da agenda | Google Agenda | não | sim |
+
+### Sai no WhatsApp do cliente
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `enviar_followup` | Manda o texto de Modelos (ou o pedido de avaliação, até um dia depois do passeio) | Z-API, `messages`, `Clientes _WhatsApp` | não | sim |
+| `enviar_pos_passeio` | Manda o texto de Modelos com o link das fotos | Z-API, `messages`, `Clientes _WhatsApp` | não | sim |
+
+A pessoa lê o texto inteiro antes. Se ele mudar em Modelos entre o pedido e o clique, não envia.
+
+## Fora, de propósito
+
+- **Excluir contato** e **apagar a conversa**: não têm volta. Continuam na ficha, pela pessoa.
+- **SQL livre**: o assistente não escreve direto em tabela nenhuma. Cada tabela é alcançada pelas funções acima, que conferem os dados e deixam registro.
+
+## Próximas seções
+
+Cada uma entra do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (escrever e enviar mensagem, anexos), Agenda (criar e mudar evento), Tarefas da equipe, E-mails, Modelos, Configurações e Dashboard.
+
+## O que ainda falta para ligar
+
+1. Aplicar a migration `20261231150000_ia_acoes.sql`.
+2. Escolher o modelo e pôr a chave no servidor.
+3. Escrever o system prompt.
+4. A tela: painel Assistente, botão nos cartões, pop-up e a lista para conferir e confirmar.

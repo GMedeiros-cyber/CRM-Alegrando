@@ -3,6 +3,7 @@
  *
  *   npm run testar                 tipos, regras e todos os cenários de tela
  *   npm run testar -- chat         só os cenários de um arquivo
+ *   npm run testar -- ia           só as funções do assistente
  *   npm run testar -- --ver        abre o navegador para acompanhar
  *   npm run testar -- -g "áudio"   só os cenários com esse nome
  *   npm run testar:completo        tudo, mais as larguras 375 e 1024 e o `next build`
@@ -104,12 +105,25 @@ async function cenarios() {
     parar();
 }
 
+/** As funções do assistente, pelas actions de verdade, sem navegador. */
+async function funcoes() {
+    const banco = await portaLivre();
+    const env = ambiente(banco, 0);
+    const b = spawn(process.execPath, ["testes/banco-falso.mjs"], { env, stdio: "ignore", detached: process.platform !== "win32" });
+    filhos.push(b);
+    if (await esperar(`http://127.0.0.1:${banco}/_teste/regras`, 20, () => b.exitCode === null)) await etapa("Funções do assistente", [bin("tsx", "tsx"), "--tsconfig", "testes/funcoes/tsconfig.json", "--test", "--test-reporter=spec", "testes/funcoes/ia-kanban.test.ts"], env);
+    else resultado.push({ nome: "Funções do assistente", ok: false, tempo: 0 });
+    parar();
+}
+
 if (!filtros.length) {
     await etapa("Tipos", [bin("typescript", "tsc"), "--noEmit"]);
     const testes = fs.readdirSync("src/lib").filter((f) => f.endsWith(".test.ts")).map((f) => `src/lib/${f}`);
     await etapa("Regras (testes de unidade)", [bin("tsx", "tsx"), "--test", "--test-reporter=dot", ...testes]);
 }
-await cenarios();
+const soAssistente = filtros.length === 1 && filtros[0] === "ia";
+if (soAssistente || !filtros.length) await funcoes();
+if (!soAssistente) await cenarios();
 if (!filtros.length) await etapa("Funções do banco de teste (só leitura)", ["testes/banco-de-teste.mjs"]);
 if (completo) {
     // O build só confere o formato da chave pública. Sem nenhuma configurada

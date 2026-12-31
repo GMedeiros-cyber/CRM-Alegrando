@@ -19,6 +19,12 @@ Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --v
 - `testes/banco-de-teste.mjs`: confere, só lendo, as funções reais no Supabase de teste.
 - Fotos de cada tela: `testes/resultado/telas`. Fotos de falha: `testes/resultado/falhas`.
 
+## Assistente (IA)
+
+- Mapa do que ele lê e muda: `docs/ia-kanban.md`. Código em `src/lib/ia`.
+- O modelo só chama `usar` (`executar.ts`). Mudança vira pedido em `ia_acoes` e só roda no clique da pessoa. Nunca dê ao modelo SQL, a service key ou o caminho do `confirmar`.
+- Função nova: entra em `src/lib/ia`, no mapa e em `testes/funcoes`. O teste acusa função sem teste ou fora do mapa. Só elas: `npm run testar -- ia`.
+
 ## Regras do projeto
 
 - `SUPABASE_SERVICE_ROLE_KEY` só no servidor. Segredo nunca no código, no log ou no chat.

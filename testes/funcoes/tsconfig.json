@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["../../src/*"],
+      "@clerk/nextjs/server": ["./falsos.ts"],
+      "next/cache": ["./falsos.ts"],
+      "googleapis": ["./falsos.ts"]
+    }
+  },
+  "include": ["./*.ts"]
+}

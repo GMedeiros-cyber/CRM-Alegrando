@@ -945,50 +945,37 @@ export async function updateCliente(
 /** O cliente já recebeu; reenviar por causa do registro mandaria duas vezes. */
 const ENVIADA_SEM_REGISTRO = "A mensagem saiu, mas o CRM não conseguiu registrar. Não envie de novo.";
 
-/**
- * Envia follow-up manual para um lead específico (canal alegrando — Festas não tem follow-up).
- */
-export async function sendManualFollowup(telefone: string): Promise<{ success: boolean; type: string; error?: string; aviso?: string }> {
+/** O texto que o follow-up manual manda agora, sem mandar. */
+export async function previaFollowup(telefone: string): Promise<{ ok: true; tipo: "avaliacao" | "followup"; telefone: string; mensagem: string } | { ok: false; error: string }> {
     await requireAuth();
-    const supabase = createServerSupabaseClient();
-
-    const { data: lead, error } = await supabase
+    const { data: lead, error } = await createServerSupabaseClient()
         .from("Clientes _WhatsApp")
-        .select("telefone, nome, ultimo_passeio, followup_dias, followup_enviado, followup_ativo")
+        .select("telefone, nome, ultimo_passeio")
         .eq("telefone", telefone)
         .eq("canal", "alegrando")
         .maybeSingle();
 
-    if (error || !lead) {
-        return { success: false, type: "none", error: "Lead não encontrado" };
-    }
-
-    if (!lead.ultimo_passeio) {
-        return { success: false, type: "none", error: "Lead sem data de último passeio" };
-    }
-
-    const nome = lead.nome || "Olá";
-    const tel = String(lead.telefone);
-
-    const { sendWhatsAppMessage } = await import("@/lib/whatsapp/sender");
-    const googleReviewLink = process.env.GOOGLE_REVIEW_LINK || "https://g.page/alegrando";
+    if (error || !lead) return { ok: false, error: "Lead não encontrado" };
+    if (!lead.ultimo_passeio) return { ok: false, error: "Lead sem data de último passeio" };
 
     // Dia de hoje em São Paulo: com setHours no fuso do processo, na Vercel
     // (UTC) um clique depois das 21h de Brasília já contava o dia seguinte.
-    const diffDias = diasDesdeOPasseio(lead.ultimo_passeio, new Date());
+    const tipo = diasDesdeOPasseio(lead.ultimo_passeio, new Date()) <= 1 ? "avaliacao" : "followup";
+    const template = await lerSetting(tipo === "avaliacao" ? "avaliacao_mensagem" : "followup_mensagem");
+    const link_google = process.env.GOOGLE_REVIEW_LINK || "https://g.page/alegrando";
+    return { ok: true, tipo, telefone: String(lead.telefone), mensagem: applyPlaceholders(template, { nome: lead.nome || "Olá", link_google }) };
+}
 
-    let tipo: string;
-    let mensagem: string;
-    if (diffDias <= 1) {
-        tipo = "avaliacao";
-        const template = await lerSetting("avaliacao_mensagem");
-        mensagem = applyPlaceholders(template, { nome, link_google: googleReviewLink });
-    } else {
-        tipo = "followup";
-        const template = await lerSetting("followup_mensagem");
-        mensagem = applyPlaceholders(template, { nome, link_google: googleReviewLink });
-    }
+/**
+ * Envia follow-up manual para um lead específico (canal alegrando — Festas não tem follow-up).
+ */
+export async function sendManualFollowup(telefone: string): Promise<{ success: boolean; type: string; error?: string; aviso?: string }> {
+    const previa = await previaFollowup(telefone);
+    if (!previa.ok) return { success: false, type: "none", error: previa.error };
+    const { tipo, mensagem, telefone: tel } = previa;
 
+    const supabase = createServerSupabaseClient();
+    const { sendWhatsAppMessage } = await import("@/lib/whatsapp/sender");
     const result = await sendWhatsAppMessage(tel, mensagem);
 
     if (!result.success) {
@@ -996,7 +983,7 @@ export async function sendManualFollowup(telefone: string): Promise<{ success: b
     }
 
     const { error: erroMensagem } = await supabase.from("messages").insert({
-        telefone: lead.telefone,
+        telefone: tel,
         canal: "alegrando",
         // 'equipe', como o resto: a trava de 23h do cron não enxerga 'humano'.
         sender_type: "equipe",
@@ -1149,36 +1136,36 @@ export async function deletePasseioHistorico(id: string, telefone: string): Prom
     return { success: true, ultimoPasseio };
 }
 
-/**
- * Envia mensagem manual de pós-passeio com link para as fotos e atualiza o flag.
- */
-export async function sendPosPasseio(
-    leadId: string,
-    link: string
-): Promise<{ success: boolean; error?: string; aviso?: string }> {
+/** O texto do pós-passeio com este link, sem mandar. */
+export async function previaPosPasseio(telefone: string, link: string): Promise<{ ok: true; telefone: string; mensagem: string } | { ok: false; error: string }> {
     await requireAuth();
-    const supabase = createServerSupabaseClient();
-
-    const { data: lead, error } = await supabase
+    const { data: lead, error } = await createServerSupabaseClient()
         .from("Clientes _WhatsApp")
-        .select("*")
-        .eq("telefone", leadId)
+        .select("telefone, nome")
+        .eq("telefone", telefone)
         // Mesmo telefone nos dois canais devolve duas linhas, e aí nenhum envio saía.
         .eq("canal", "alegrando")
         .maybeSingle();
 
-    if (error || !lead) {
-        return { success: false, error: "Cliente não encontrado" };
-    }
-
+    if (error || !lead) return { ok: false, error: "Cliente não encontrado" };
     // lerSetting nunca devolve null: cai no default de settings_helper.
-    const template = await lerSetting("pos_passeio_mensagem");
-    const mensagem = mensagemPosPasseio(template, lead.nome ?? "", link);
-    if (mensagem === null) {
-        return { success: false, error: "Lead sem nome: preencha o nome antes de enviar o pós-passeio." };
-    }
+    const mensagem = mensagemPosPasseio(await lerSetting("pos_passeio_mensagem"), lead.nome ?? "", link);
+    if (mensagem === null) return { ok: false, error: "Lead sem nome: preencha o nome antes de enviar o pós-passeio." };
+    return { ok: true, telefone: String(lead.telefone), mensagem };
+}
 
-    const tel = String(lead.telefone);
+/**
+ * Envia mensagem manual de pós-passeio com link para as fotos e atualiza o flag.
+ */
+export async function sendPosPasseio(
+    telefone: string,
+    link: string
+): Promise<{ success: boolean; error?: string; aviso?: string }> {
+    const previa = await previaPosPasseio(telefone, link);
+    if (!previa.ok) return { success: false, error: previa.error };
+    const { telefone: tel, mensagem } = previa;
+
+    const supabase = createServerSupabaseClient();
     const { sendWhatsAppMessage } = await import("@/lib/whatsapp/sender");
 
     const result = await sendWhatsAppMessage(tel, mensagem);

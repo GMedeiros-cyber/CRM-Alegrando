@@ -86,9 +86,10 @@ function eventToAgendamento(event: {
 // =============================================
 
 /**
- * Busca eventos do Google Calendar dos próximos 540 dias (~18 meses).
+ * Eventos dos próximos 540 dias (~18 meses), dizendo quando o Google falhou:
+ * o assistente não pode afirmar "não há nada na agenda" com a agenda fora do ar.
  */
-export async function getAgendamentos(): Promise<AgendamentoEvent[]> {
+export async function getAgendamentosOuErro(): Promise<{ ok: true; eventos: AgendamentoEvent[] } | { ok: false }> {
     await requireAuth();
     try {
         const calendar = getCalendarClient();
@@ -109,11 +110,17 @@ export async function getAgendamentos(): Promise<AgendamentoEvent[]> {
         });
 
         const events = response.data.items || [];
-        return events.map(eventToAgendamento);
+        return { ok: true, eventos: events.map(eventToAgendamento) };
     } catch (err) {
         console.error("[agenda] Erro ao buscar eventos:", err);
-        return [];
+        return { ok: false };
     }
+}
+
+/** A mesma leitura para as telas, que tratam falha como agenda vazia. */
+export async function getAgendamentos(): Promise<AgendamentoEvent[]> {
+    const r = await getAgendamentosOuErro();
+    return r.ok ? r.eventos : [];
 }
 
 /**
