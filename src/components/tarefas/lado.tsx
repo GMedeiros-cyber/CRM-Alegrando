@@ -160,7 +160,7 @@ function PassoDoRoteiro({ p, pessoas, aberto, onAbrir, onSalvar, onTirar }: { p:
         if (pendente.current === null) setDias(null);
     });
     useEffect(() => { const g = guardar.current; return () => void g(); }, []);
-    const valor = dias ?? p.diasAntes, andar = (n: number) => { const v = Math.max(0, Math.min(365, valor + n)); setDias(pendente.current = v); clearTimeout(relogio.current); relogio.current = setTimeout(() => void guardar.current(), 800); };
+    const valor = dias ?? p.diasAntes, andar = (n: number) => { const v = Math.max(0, Math.min(365, (pendente.current ?? valor) + n)); setDias(pendente.current = v); clearTimeout(relogio.current); relogio.current = setTimeout(() => void guardar.current(), 800); };
     const nome = useCampoVivo(p.nome, (v) => onSalvar({ nome: v.trim(), diasAntes: valor, quem: p.quem }, "Guardado"), (v) => !!v.trim());
     return (
         <li className={cn("-mx-2 rounded-[18px] px-2 transition-colors", aberto && "bg-[#F6F1E7] pb-3 dark:bg-[#1e2536]")}>

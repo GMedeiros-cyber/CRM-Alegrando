@@ -338,7 +338,8 @@ test("editar o roteiro muda todas as escolas, com volta", async ({ page }) => {
     await t.abrir();
     await t.vista("Escolas");
     await page.getByRole("button", { name: "Editar roteiro" }).click();
-    for (let i = 0; i < 3; i++) await t.botao("Mais dias: Forms").click();
+    // Toques seguidos, mais rápidos do que a tela redesenha: contam todos.
+    await t.botao("Mais dias: Forms").evaluate((b: HTMLElement) => { b.click(); b.click(); b.click(); });
     await expect(t.aviso("Forms: 33 dias antes")).toBeVisible();
     expect((await passo("Forms"))!.dias_antes).toBe(33);
     await t.botao("Editar Correios").click();
@@ -419,6 +420,8 @@ test("o assistente marca a coluna, abre a escola citada e muda várias com um cl
     await perguntar("Quem está sem o termo?");
     await expect(page.getByRole("button", { name: "Tirar a marca de Termo de agendamento" })).toBeVisible();
     await expect(t.casa("Termo de agendamento", "Colégio Exemplo 0")).toBeVisible();
+    await expect(t.casa("Forms", "Colégio Exemplo 0")).toHaveCSS("opacity", "0.4");
+    await expect(t.casa("Termo de agendamento", "Colégio Exemplo 0")).toHaveCSS("opacity", "1");
     await ia.getByRole("button", { name: /Colégio Exemplo 0/ }).click();
     await expect(t.lado).toContainText("Zoo Safari");
     await t.botao("Voltar para o assistente").click();

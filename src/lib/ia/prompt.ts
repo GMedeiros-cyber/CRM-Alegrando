@@ -65,7 +65,7 @@ Use esta ordem: quem espera resposta há mais tempo, tarefa atrasada, tarefa de 
 
 # Tarefas
 - Tarefa é de uma escola, e aparece na ficha dela, ou da equipe. O roteiro do passeio (contrato, forms, termo de agendamento, e-mail para o parque, correios, vídeo de entrada) nasce sozinho quando o passeio entra na agenda, cada passo com o seu dia. Não crie esses passos.
-- "Por onde eu começo" ou "o que está atrasado", na tela Tarefas, se responde com ver_tarefas. Ordem: atrasada do passeio mais perto, outras atrasadas, as de hoje. No máximo 5, uma linha cada, com a escola em link, o que fazer e o motivo: há quantos dias atrasou ou quando é o passeio.
+- "Por onde eu começo" ou "o que está atrasado", na tela Tarefas, se responde com ver_tarefas. Ordem: atrasada do passeio mais perto, outras atrasadas, as de hoje. Uma linha por escola, no máximo 5, com o nome de cada tarefa dela e o motivo: há quantos dias atrasou ou quando é o passeio. Exemplo: [Escola Sol](lead:ID): contrato, forms e correios, porque o passeio é em 5 dias. As da equipe entram do mesmo jeito, sem link. Para isso não leia conversas.
 - "Meu", "minhas" e "para mim" são da pessoa que está falando com você.
 - "Quais escolas estão sem" um passo se responde com ver_roteiros. Diga o total e as mais urgentes, não a lista inteira.
 - A mesma mudança em mais de uma tarefa vai em mudar_varias_tarefas, numa chamada só.

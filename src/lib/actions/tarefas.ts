@@ -103,6 +103,8 @@ export async function getTarefas(): Promise<({ ok: true } & DadosDeTarefas) | Fa
         const erro = abertas.error ?? feitas.error ?? cartoes.error;
         if (erro) throw new Error(erro.message);
         const linhas = [...abertas.data!, ...feitas.data!] as LinhaDeEscola[], escolas = await escolasPor(linhas.map((l) => String(l.telefone))), lista = new Map(listas.map((l) => [l.id, l]));
+        // O banco muda a ordem das empatadas a cada gravação, e a lista dançaria na tela. As do mesmo passeio seguem o roteiro.
+        const vez = new Map((passos ?? []).map((p, i) => [p.id, i])), naOrdem = (a: Tarefa, b: Tarefa) => (vez.get(a.passoId ?? "") ?? 99) - (vez.get(b.passoId ?? "") ?? 99) || a.id.localeCompare(b.id);
         return {
             ok: true, listas, passos: passos ?? [], passeios, etapas: agenda.ok ? agenda.etapas : [], completo: passos !== null,
             pessoas: pessoas.map((p) => ({ id: p.id, nome: p.name, foto: p.avatarUrl })),
@@ -110,7 +112,7 @@ export async function getTarefas(): Promise<({ ok: true } & DadosDeTarefas) | Fa
                 // Tarefa de escola que saiu do funil, ou de outro canal, não é trabalho de ninguém agora.
                 ...linhas.flatMap((l) => { const e = escolas.get(String(l.telefone)); return e ? [daEscola(l, e)] : []; }),
                 ...(cartoes.data as LinhaDaEquipe[]).flatMap((c) => { const l = lista.get(c.list_id); return l ? [daEquipe(c, l.situacao)] : []; }),
-            ],
+            ].sort(naOrdem),
         };
     } catch (e) { return falhou("ler", e, "Não deu para carregar as tarefas."); }
 }

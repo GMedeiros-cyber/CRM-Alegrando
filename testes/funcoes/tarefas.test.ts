@@ -5,7 +5,7 @@ import { deleteLeadTask } from "@/lib/actions/kanban";
 import { apagarLista, apagarTarefa, criarTarefa, devolverTarefa, getTarefas, mudarTarefa, ordenarListas, salvarLista, salvarPasso, situarTarefa, tirarPasso, voltarPasso, type DadosDeTarefas } from "@/lib/actions/tarefas";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { somarDias } from "@/lib/quadro";
-import { prazoDoPasso } from "@/lib/tarefas";
+import { agrupar, prazoDoPasso } from "@/lib/tarefas";
 import { mundo, TEL } from "../base";
 import { agenda, sessao } from "./falsos";
 
@@ -149,6 +149,11 @@ test("sem a migration a tela abre e o básico funciona", async () => {
     await certo(situarTarefa(tarefa.id, "escola", "feito"));
     const t = await tela();
     assert.deepEqual([t.completo, t.passos, t.tarefas.find((x) => x.id === tarefa.id)?.situacao], [false, [], "feito"]);
+});
+test("as do mesmo passeio vêm na ordem do roteiro, seja qual for a do banco", async () => {
+    agenda.eventos = [{ id: "g1", summary: "Zoo", start: { date: em(5) }, end: { date: em(6) }, extendedProperties: { private: { destino: "Zoo", leadId: TEL(0) } } }];
+    for (const n of [5, 2, 6, 1, 4, 3]) await mundo.inserir("lead_tasks", { telefone: TEL(0), text: `p${n}`, prazo: HOJE, created_by: "roteiro", passo_id: PASSO(n), evento_id: "g1", evento_dia: em(5), created_at: "2027-01-01T10:00:00Z" });
+    assert.deepEqual(agrupar((await tela()).tarefas, HOJE)[0].tarefas.map((t) => t.texto), ["p1", "p2", "p3", "p4", "p5", "p6"]);
 });
 test("banco fora do ar vira erro, nunca lista vazia", async () => {
     await mundo.regras({ quebrar: ["lead_tasks"] });

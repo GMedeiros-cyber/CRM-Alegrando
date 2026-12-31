@@ -42,7 +42,7 @@ export function Escolas({ grade, passos, etapas, hoje, estado, olha, onLimpar, a
             ) : (
                 <div style={{ "--q": passos.length } as React.CSSProperties} data-corre className="rounded-[28px] @min-[761px]:overflow-x-auto @min-[761px]:bg-white @min-[761px]:px-2.5 @min-[761px]:pb-2.5 @min-[761px]:pt-2 @min-[761px]:dark:bg-[#192131]">
                     <div aria-hidden className={cn("hidden items-end gap-1.5 px-2 pb-2.5 pt-1.5 text-center text-[13px] font-bold leading-[17px] @min-[761px]:grid", COLUNAS, MUDO)}>
-                        <span className="text-left">Escola</span>{passos.map((p) => <span key={p.id} className="break-words">{p.nome}<span className="block text-[12px] font-medium">{p.diasAntes ? `${plural(p.diasAntes, "dia", "dias")} antes` : "no dia"}</span></span>)}<span />
+                        <span className="text-left">Escola</span>{passos.map((p) => <span key={p.id} className={cn("break-words transition-opacity duration-300", olha.size > 0 && (olha.has(p.id) ? "text-[#B23C0C] dark:text-[#FFB595]" : "opacity-40"))}>{p.nome}<span className="block text-[12px] font-medium">{p.diasAntes ? `${plural(p.diasAntes, "dia", "dias")} antes` : "no dia"}</span></span>)}<span />
                     </div>
                     <ul>
                         {grade.map(({ passeio: p, casas, feitas, total, pronta }, n) => (
@@ -58,7 +58,7 @@ export function Escolas({ grade, passos, etapas, hoje, estado, olha, onLimpar, a
                                 <span className={cn("self-center whitespace-nowrap pr-1 text-right text-[13.5px] font-bold tabular-nums max-[339px]:col-span-2 max-[339px]:-mt-1 max-[339px]:mb-0.5 max-[339px]:pl-1 max-[339px]:text-left @min-[761px]:order-last", !pronta && MUDO)}>{pronta ? "Pronta" : `${feitas} de ${total}`}</span>
                                 {casas.map(({ passo, tarefa: t }) => {
                                     const destaca = olha.has(passo.id) && !!t && t.situacao !== "feito";
-                                    return <Casa key={passo.id} passo={passo} t={t} escola={p.escola.nome} hoje={hoje} pronta={pronta} lava={!!t && mexeu === t.id} olha={destaca ? vez++ : null} onMarcar={onMarcar} onVoltar={() => onVoltarPasso(p.eventoId, passo)} />;
+                                    return <Casa key={passo.id} passo={passo} t={t} escola={p.escola.nome} hoje={hoje} pronta={pronta} lava={!!t && mexeu === t.id} olha={destaca ? vez++ : null} apagada={olha.size > 0 && !olha.has(passo.id)} onMarcar={onMarcar} onVoltar={() => onVoltarPasso(p.eventoId, passo)} />;
                                 })}
                             </li>
                         ))}
@@ -71,8 +71,8 @@ export function Escolas({ grade, passos, etapas, hoje, estado, olha, onLimpar, a
 const COLUNAS = "grid-cols-[minmax(200px,1.6fr)_repeat(var(--q),minmax(82px,1fr))_70px]";
 const COLUNAS_LARGAS = "@min-[761px]:grid-cols-[minmax(200px,1.6fr)_repeat(var(--q),minmax(82px,1fr))_70px]";
 
-function Casa({ passo, t, escola, hoje, pronta, lava, olha, onMarcar, onVoltar }: { passo: Passo; t: Tarefa | null; escola: string; hoje: string; pronta: boolean; lava: boolean; olha: number | null; onMarcar: (t: Tarefa, onde: HTMLElement) => void; onVoltar: () => void }) {
-    const BASE = cn("relative flex h-[58px] w-full min-w-0 flex-col items-center justify-center gap-px overflow-hidden rounded-[14px] px-1 text-[13px] font-bold leading-4 transition-[background-color,color,box-shadow,transform] duration-200 motion-safe:active:scale-[0.94] @min-[761px]:h-11", FOCO), nome = <span className="max-w-full truncate text-[12px] font-semibold @min-[761px]:hidden">{curto(passo.nome)}</span>;
+function Casa({ passo, t, escola, hoje, pronta, lava, olha, apagada, onMarcar, onVoltar }: { passo: Passo; t: Tarefa | null; escola: string; hoje: string; pronta: boolean; lava: boolean; olha: number | null; /** O assistente está mostrando outro passo. */ apagada: boolean; onMarcar: (t: Tarefa, onde: HTMLElement) => void; onVoltar: () => void }) {
+    const BASE = cn("relative flex h-[58px] w-full min-w-0 flex-col items-center justify-center gap-px overflow-hidden rounded-[14px] px-1 text-[13px] font-bold leading-4 transition-[background-color,color,box-shadow,transform,opacity] duration-200 motion-safe:active:scale-[0.94] @min-[761px]:h-11", apagada && "opacity-40 hover:opacity-100 focus-visible:opacity-100", FOCO), nome = <span className="max-w-full truncate text-[12px] font-semibold @min-[761px]:hidden">{curto(passo.nome)}</span>;
     if (!t) return <button type="button" onClick={onVoltar} aria-label={`${passo.nome}, ${escola}: não precisa. Voltar a pedir`} title="Não precisa neste passeio. Toque para voltar a pedir" className={cn(BASE, "text-[#8F8573] hover:bg-[#EFE8DB] dark:text-[#64748b] dark:hover:bg-[#2d3347]")}>{nome}<Minus aria-hidden className="h-4 w-4" /></button>;
     const feita = t.situacao === "feito", atrasada = !feita && !!t.prazo && t.prazo < hoje, eHoje = !feita && t.prazo === hoje, ate = t.prazo ? diaEMes(t.prazo) : "sem dia";
     return (
