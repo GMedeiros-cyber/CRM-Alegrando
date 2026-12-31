@@ -6,6 +6,7 @@ import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { LEITURAS_DA_AGENDA } from "@/lib/ia/agenda-ler";
 import { MUDANCAS_DA_AGENDA } from "@/lib/ia/agenda-mudar";
 import { conversar } from "@/lib/ia/modelo";
+import { contexto } from "@/lib/ia/prompt";
 import { somarDias } from "@/lib/quadro";
 import { mundo, TEL } from "../base";
 import { ciclo, decide, ler, pedir, recusa, usadas } from "./ajuda";
@@ -46,6 +47,23 @@ test("a tela recebe eventos com a escola, etapas, contratos e nomes de passeio",
     await certo(criarEvento({ ...DADOS, telefone: TEL(9), titulo: "Parque Vale Verde" }));
     const d = await getAgenda();
     assert.ok(d.ok && contratosSemDia(d.contratos, d.eventos, HOJE).length === 0);
+});
+test("a ficha traz o que está na agenda, e o passeio marcado vale para o rascunho", async () => {
+    type Ficha = { na_agenda: { titulo: string; dia: string }[] | string };
+    type Rascunho = { rascunho: { aviso?: string } };
+    const rascunho = { lead_id: LEAD(0), passeio: "Zoo Safari — Escolas", texto: "Os monitores do parque recebem a turma." };
+    await recusa("rascunhar_resposta", rascunho, /a ficha não diz qual é o passeio/);
+    agenda.eventos = [passeio("a", em(5)), passeio("foi", em(-5)), passeio("outra", em(6), { leadId: TEL(2), nomeEscola: "Colégio Exemplo 2" })];
+    assert.deepEqual(((await ler<Ficha>("ver_lead", { lead_id: LEAD(0) })).na_agenda as { titulo: string; dia: string }[]).map((e) => [e.titulo, e.dia]), [["Zoo Safari", em(5)]]);
+    assert.equal((await ler<Rascunho>("rascunhar_resposta", rascunho)).rascunho.aviso, undefined);
+    // Google fora do ar não derruba a ficha, e ela diz que não sabe.
+    agenda.fora = true;
+    assert.match((await ler<Ficha>("ver_lead", { lead_id: LEAD(0) })).na_agenda as string, /não respondeu/);
+});
+test("\"este mês\" é o do calendário aberto, só na Agenda", () => {
+    const base = { agora: new Date(), decididas: [] };
+    assert.match(contexto({ ...base, secao: "agenda", mes: "2027-01" }), /O calendário mostra janeiro de 2027/);
+    assert.doesNotMatch(contexto({ ...base, secao: "kanban", mes: "2027-01" }), /calendário/);
 });
 test("Google ou banco fora do ar vira erro, nunca agenda vazia", async () => {
     agenda.fora = true;

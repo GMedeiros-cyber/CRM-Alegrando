@@ -26,6 +26,8 @@ const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGEN
 type Tela = {
     /** Lead que está na frente da pessoa. A pergunta sai sobre ele. */
     lead?: LeadDaPergunta | null;
+    /** AAAA-MM do calendário aberto: "este mês" é o que a pessoa está vendo. */
+    mes?: string;
     onMudou?: () => void;
     /**
      * O que está embaixo do painel, como "Voltar para a ficha". A tela não fecha
@@ -53,6 +55,7 @@ export function useTelaDoAssistente(tela: Tela) {
     const atual = useRef(tela);
     useEffect(() => { atual.current = tela; });
     useEffect(() => registrar({
+        get mes() { return atual.current.mes; },
         onMudou: () => atual.current.onMudou?.(),
         ...(atual.current.onLead && { onLead: (id: string) => atual.current.onLead?.(id) }),
         ...(atual.current.onTelefone && { onTelefone: (t: string) => atual.current.onTelefone?.(t) }),
@@ -87,6 +90,7 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
 
     const uso = useAssistente({
         secao,
+        mesNaTela: useCallback(() => tela.current.mes, []),
         onMudou: useCallback(() => tela.current.onMudou?.(), []),
         onDias: useCallback((d: string[]) => tela.current.onDias?.(d), []),
         onFeito: useCallback((texto: string, desfazer?: () => void) => setAviso({ tipo: "certo", texto, desfazer: desfazer && (() => { setAviso(null); desfazer(); }) }), []),

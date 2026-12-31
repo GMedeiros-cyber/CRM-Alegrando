@@ -11,6 +11,11 @@ export async function lerAgenda() {
     const r = await getAgenda();
     return r.ok ? r : recusar("Não deu para ler a agenda do Google agora.");
 }
+/** Os eventos de uma escola, ou `null` com o Google fora do ar: a ficha e o rascunho seguem sem eles. */
+export async function eventosDoLead(id: string) {
+    const r = await getAgenda().catch(() => null);
+    return r?.ok ? r.eventos.filter((e) => e.lead?.id === id).sort(ordemNoDia) : null;
+}
 const br = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
 export const LEITURAS_DA_AGENDA = [

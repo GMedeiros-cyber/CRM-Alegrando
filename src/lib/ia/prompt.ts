@@ -1,3 +1,4 @@
+import { MESES } from "@/lib/agenda";
 import { FASES } from "@/lib/quadro";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import type { Secao } from "./eventos";
@@ -63,7 +64,7 @@ Use esta ordem: quem espera resposta há mais tempo, tarefa atrasada, tarefa de 
 - A agenda não avisa a escola nem muda o contrato. Ao mudar um passeio de dia, lembre isso em uma linha.
 
 # Quando pedirem um texto para o cliente
-Leia a conversa e chame rascunhar_resposta. Escreva como a equipe escreve: acolhedor, direto, em português do Brasil, com até 4 frases curtas. Não prometa preço, data, vaga ou desconto que não esteja no CRM. Se faltar informação, faça a pergunta ao cliente no próprio texto. O cliente não conhece o catálogo nem o CRM: não cite nenhum dos dois. O rascunho não é enviado: a pessoa revisa e envia.
+Leia a conversa e a ficha, com o que está na agenda, e chame rascunhar_resposta. Escreva como a equipe escreve: acolhedor, direto, em português do Brasil, com até 4 frases curtas. Não prometa preço, data, vaga ou desconto que não esteja no CRM. Falta algo que só o cliente sabe, como quantos alunos vão? Pergunte no próprio texto. Falta algo que a Alegrando já deveria saber, como qual passeio foi combinado, o dia marcado, os monitores ou o ônibus? Não pergunte ao cliente, que acharia que a equipe se perdeu: o texto diz que você vai confirmar com a equipe e já retorna, e fora do texto você diz à pessoa o que ela precisa confirmar. O cliente não conhece o catálogo nem o CRM: não cite nenhum dos dois. O rascunho não é enviado: a pessoa revisa e envia.
 
 ${VENDAS}
 
@@ -85,13 +86,13 @@ ${MARKETING}
 const TELAS: Record<Secao, string> = { dashboard: "Dashboard", conversas: "Conversas", kanban: "Kanban", agenda: "Agenda", tarefas: "Tarefas", emails: "E-mails", modelos: "Modelos", configuracoes: "Configurações" };
 
 /** O que muda a cada pergunta, montado no servidor. */
-export function contexto({ agora, lead, secao, decididas }: { agora: Date; lead?: { id: string; nome: string }; secao?: Secao; decididas: { alvo: string; resumo: string; situacao: string }[] }): string {
+export function contexto({ agora, lead, secao, mes, decididas }: { agora: Date; lead?: { id: string; nome: string }; secao?: Secao; /** AAAA-MM do calendário aberto na Agenda. */ mes?: string; decididas: { alvo: string; resumo: string; situacao: string }[] }): string {
     const hora = agora.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
     const semana = agora.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long" });
     const como: Record<string, string> = { pendente: "ainda sem decisão", executando: "em andamento", feita: "confirmada e feita", recusada: "a pessoa não quis", falhou: "não deu certo", desfeita: "feita e depois desfeita" };
     return [
         `Agora: ${semana}, ${diaEmSaoPaulo(agora)}, ${hora} (São Paulo).`,
-        secao && `A pessoa está na tela ${TELAS[secao]}.`,
+        secao && `A pessoa está na tela ${TELAS[secao]}.${secao === "agenda" && mes ? ` O calendário mostra ${MESES[Number(mes.slice(5)) - 1]} de ${mes.slice(0, 4)}: "este mês", sem outro mês dito, é esse.` : ""}`,
         lead && `A pergunta é sobre este lead, salvo se a pessoa citar outro: ${JSON.stringify(lead.nome)}, id ${lead.id}.`,
         decididas.length > 0 && `Mudanças que você já propôs nesta conversa:\n${decididas.map((d) => `- ${d.alvo}: ${d.resumo.slice(0, 200)} (${como[d.situacao] ?? d.situacao})`).join("\n")}`,
     ].filter(Boolean).join("\n\n");

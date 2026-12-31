@@ -23,12 +23,14 @@ export function useAgenda() {
 
     const por = useCallback((f: (d: DadosDaAgenda) => DadosDaAgenda) => { if (dadosRef.current) setDados(dadosRef.current = f(dadosRef.current)); }, []);
     const porEventos = useCallback((f: (e: EventoDaAgenda[]) => EventoDaAgenda[]) => por((d) => ({ ...d, eventos: f(d.eventos) })), [por]);
-    const reler = useCallback(async () => {
+    /** Devolve o que leu, ou `null` se a leitura falhou ou já estava velha. */
+    const reler = useCallback(async (): Promise<DadosDaAgenda | null> => {
         const minha = ++leitura.current, antes = versao.current, r = await getAgenda().catch(() => null);
-        if (leitura.current !== minha || versao.current !== antes || emVoo.current > 0) return;
+        if (leitura.current !== minha || versao.current !== antes || emVoo.current > 0) return null;
         if (r?.ok) { setErro(null); setDados(dadosRef.current = r); }
         // Com a agenda na tela, uma releitura que falhou não apaga nada.
         else if (!dadosRef.current) setErro(r?.error ?? "Não deu para carregar a Agenda.");
+        return r?.ok ? r : null;
     }, []);
     useEffect(() => {
         const ja = setTimeout(() => void reler(), 0);

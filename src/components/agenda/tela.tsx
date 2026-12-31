@@ -165,10 +165,16 @@ export function Agenda() {
         if (r?.ok) router.push(`/conversas?canal=${CANAL_ATIVO}&telefone=${encodeURIComponent(r.telefone)}`);
         else setAviso({ tipo: "erro", texto: r?.error ?? "Não deu para abrir esta escola. Confira a internet." });
     }
+    /** O assistente marcou ou mudou algo: o calendário vai até lá, senão a pessoa não vê o que confirmou. */
+    async function mostrarMudanca() {
+        const jeito = (e: EventoDaAgenda) => `${e.dia}|${e.ate}|${e.sai}|${e.volta}`, antes = new Map(eventos.map((e) => [e.id, jeito(e)])), mexido = (await reler())?.eventos.filter((e) => antes.get(e.id) !== jeito(e)).sort(ordemNoDia)[0];
+        if (mexido) { destacar(mexido.id); irPara(mexido.dia); }
+    }
     useTelaDoAssistente({
         lead: eventoAberto?.e.lead ? { id: eventoAberto.e.lead.id, nome: eventoAberto.e.lead.nome } : null,
         volta: aberto ? VOLTAR_PARA_A_AGENDA : null,
-        onMudou: () => void reler(),
+        mes: vista === "lista" ? undefined : dia.slice(0, 7),
+        onMudou: () => void mostrarMudanca(),
         onLead: (id) => void abrirCitado(id),
         onDias: (dias) => { if (!dias.length) return setLivres(SEM_DIAS); setLivres(new Set(dias)); setFiltro(null); setVista("mes"); irPara(dias[0]); },
     });

@@ -336,10 +336,14 @@ test("assistente: marca os dias livres, abre a escola citada com volta, e agenda
     await expect(ia(page).getByText("Falta o contrato de")).toBeVisible();
     // Pedido de agendar: nada no Google até a pessoa aplicar.
     await mundo.roteiro({ funcoes: [["agendar", { tipo: "compromisso", titulo: "Visita ao Planetário", dia: M(16), sai: "14:00" }]] }, { texto: "Deixei para você conferir." });
-    await perguntar(page, "Marca visita ao Planetário dia 16 às 14h");
+    // A pergunta diz qual mês está na tela: "este mês" é o que a pessoa vê, não o de hoje.
+    await page.getByRole("button", { name: "Próximo mês" }).click();
+    const [pedido] = await Promise.all([page.waitForRequest("**/api/ia/conversa"), perguntar(page, "Marca visita ao Planetário dia 16 às 14h")]);
+    expect(pedido.postDataJSON()).toMatchObject({ secao: "agenda", mes: mais(M(28), 5).slice(0, 7) });
     await expect(ia(page).getByText(/Agendar Visita ao Planetário: .*14h às 15h/)).toBeVisible();
     expect((await noGoogle()).length).toBe(1);
     await ia(page).getByRole("button", { name: "Aplicar mudança" }).click();
+    // O calendário vai até o que foi marcado.
     await expect(t.casa(M(16)).getByRole("button", { name: /^Visita ao Planetário/ })).toBeVisible();
     await t.aviso(/^Feito/).getByRole("button", { name: "Desfazer" }).click();
     await expect(t.evento("Visita ao Planetário")).toHaveCount(0);

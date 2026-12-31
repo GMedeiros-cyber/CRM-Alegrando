@@ -20,8 +20,8 @@ const POR_IDA = 10;
  * A conversa com o Assistente. Mora fora do painel para continuar de pé quando
  * ele fecha, por exemplo ao abrir a ficha de um lead citado.
  */
-export function useAssistente({ secao, onMudou, onFeito, onDias }: {
-    secao: Secao | undefined;
+export function useAssistente({ secao, mesNaTela, onMudou, onFeito, onDias }: {
+    secao: Secao | undefined; /** O mês do calendário aberto, na hora da pergunta. */ mesNaTela: () => string | undefined;
     /** Algo mudou no banco: releia. */
     onMudou: () => void;
     onFeito: (texto: string, desfazer?: () => void) => void;
@@ -69,7 +69,7 @@ export function useAssistente({ secao, onMudou, onFeito, onDias }: {
         try {
             const res = await fetch("/api/ia/conversa", {
                 method: "POST", headers: { "content-type": "application/json" }, signal: corte.signal,
-                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, telefone: alvo?.id ? null : (alvo?.telefone ?? null), pedidos: pedidos.slice(-20), conversaId: conversa.current, secao }),
+                body: JSON.stringify({ falas: [...antigas, { de: "pessoa", texto }].slice(-20), leadId: alvo?.id ?? null, telefone: alvo?.id ? null : (alvo?.telefone ?? null), pedidos: pedidos.slice(-20), conversaId: conversa.current, secao, mes: mesNaTela() }),
             });
             if (!res.ok || !res.body) {
                 const r = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -92,7 +92,7 @@ export function useAssistente({ secao, onMudou, onFeito, onDias }: {
             else recebe({ tipo: "erro", texto: `Não deu para falar com o assistente. ${SEM_REDE}` });
         }
         if (parada.current === corte) { parada.current = null; setOcupado(false); }
-    }, [lead, naConversa, naResposta, onDias, por, secao]);
+    }, [lead, mesNaTela, naConversa, naResposta, onDias, por, secao]);
 
     const parar = useCallback(() => parada.current?.abort(), []);
     /** Sai da conversa atual. O que ficou sem decisão é recusado: ninguém veria o cartão de novo a tempo. */

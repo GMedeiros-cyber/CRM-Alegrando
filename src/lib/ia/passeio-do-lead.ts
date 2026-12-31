@@ -2,6 +2,7 @@ import { nomeDoPasseio } from "@/lib/agenda";
 import { listContratos } from "@/lib/actions/contratos";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { semAcento } from "@/lib/quadro";
+import { eventosDoLead } from "./agenda-ler";
 import { banco, lido, recusar, type LinhaLead } from "./tipos";
 
 /**
@@ -32,13 +33,13 @@ export async function passeioNoTexto(texto: string): Promise<string | null> {
     return nomes.map((n) => n.tipo_passeio).find((n): n is string => !!n && junto(nomeDoPasseio(n)).length >= 4 && t.includes(junto(nomeDoPasseio(n)))) ?? null;
 }
 
-/** Contrato na ficha ou nome na conversa. */
+/** Contrato na ficha, evento na agenda ou nome na conversa. */
 export async function passeioEhDoLead(lead: Pick<LinhaLead, "id" | "telefone">, titulo: string): Promise<boolean> {
-    const [contratos, mensagens] = await Promise.all([
-        listContratos(lead.id),
+    const [contratos, eventos, mensagens] = await Promise.all([
+        listContratos(lead.id), eventosDoLead(lead.id),
         banco().from("messages").select("content").eq("telefone", lead.telefone).eq("canal", CANAL_ATIVO).order("created_at", { ascending: false }).limit(100),
     ]);
     if (!contratos.ok) return recusar(contratos.error);
-    const ditos = [...contratos.contratos.map((c) => c.destino), ...(lido(mensagens, "a conversa") as { content: string | null }[]).map((m) => m.content)];
+    const ditos = [...contratos.contratos.map((c) => c.destino), ...(eventos ?? []).map((e) => e.titulo), ...(lido(mensagens, "a conversa") as { content: string | null }[]).map((m) => m.content)];
     return ditos.some((t) => !!t && citaPasseio(t, titulo));
 }

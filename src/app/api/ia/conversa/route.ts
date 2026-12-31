@@ -23,6 +23,8 @@ const corpo = z.object({
     /** Conversa que está sendo continuada. Sem ela, começa uma nova. */
     conversaId: z.string().uuid().nullable().optional(),
     secao: z.enum(SECOES).optional(),
+    /** O mês que o calendário da Agenda está mostrando. */
+    mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
     pedidos: z.array(z.string().uuid()).max(40).optional(),
 }).refine((c) => c.falas.at(-1)!.de === "pessoa", "A última fala precisa ser da pessoa.");
 
@@ -43,9 +45,9 @@ export async function POST(req: Request) {
 
     const pedidoId = novoPedido(), texto = new TextEncoder(), parou = new AbortController();
     req.signal.addEventListener("abort", () => parou.abort());
-    const { falas, secao, conversaId } = lido.data;
+    const { falas, secao, mes, conversaId } = lido.data;
     const guardada = await guardarPergunta({ conversaId, texto: falas.at(-1)!.texto, secao, leadId: lead?.id });
-    const eventos = conversar({ falas, lead, secao, pedidoId, pedidosAntigos: lido.data.pedidos ?? [], sinal: parou.signal });
+    const eventos = conversar({ falas, lead, secao, mes, pedidoId, pedidosAntigos: lido.data.pedidos ?? [], sinal: parou.signal });
 
     /** O que vai para o histórico é o que a tela recebeu, mesmo que a pessoa pare no meio. */
     const resposta = { texto: "", pedidoId: null as string | null, rascunhos: [] as unknown[], erro: null as string | null };

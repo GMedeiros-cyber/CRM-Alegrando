@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { horario } from "@/lib/agenda";
 import { listContratos } from "@/lib/actions/contratos";
 import { getEncerrados, getQuadro } from "@/lib/actions/kanban";
 import { getClienteByTelefone } from "@/lib/actions/leads";
@@ -6,6 +7,7 @@ import { CANAL_ATIVO } from "@/lib/canal";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { textoDaPrevia } from "@/lib/previa-conversa";
 import { buscaNoQuadro, ehMotivo, esperaResposta, FASES, MOTIVOS, ordemDoQuadro, passaNoFiltro, proximoPasso, reais, situacaoDoPrazo, somaDosPasseios, ultimaNovidade, type LeadDoQuadro } from "@/lib/quadro";
+import { eventosDoLead } from "./agenda-ler";
 import { citaPasseio, nomeDoPasseio, passeioEhDoLead, passeioNoTexto, pediuOferta } from "./passeio-do-lead";
 import { acharLead, banco, leadId, leitura, lido, recusar, uuid } from "./tipos";
 
@@ -109,13 +111,13 @@ export const LEITURAS_DO_KANBAN = [
     }),
     leitura({
         nome: "ver_lead",
-        descricao: "Tudo da ficha de um lead: dados, escola, contatos, tags, tarefas, contratos, passeios já feitos, follow-up e se a Jade responde. CPF e CNPJ não vêm: só diz se estão preenchidos.",
+        descricao: "Tudo da ficha de um lead: dados, escola, contatos, tags, tarefas, contratos, o que está na agenda, passeios já feitos, follow-up e se a Jade responde. CPF e CNPJ não vêm: só diz se estão preenchidos.",
         esquema: z.object({ lead_id: leadId }),
         ler: async (a) => {
             const lead = await acharLead(a.lead_id);
-            const [c, contratos, tarefas, passeios] = await Promise.all([
+            const [c, contratos, eventos, tarefas, passeios] = await Promise.all([
                 getClienteByTelefone(lead.telefone, CANAL_ATIVO),
-                listContratos(lead.id),
+                listContratos(lead.id), eventosDoLead(lead.id),
                 banco().from("lead_tasks").select("id, text, done, prazo").eq("telefone", lead.telefone).order("created_at", { ascending: true }),
                 banco().from("passeios_historico").select("id, destino, data_passeio").eq("telefone", lead.telefone).order("data_passeio", { ascending: false }),
             ]);
@@ -135,6 +137,7 @@ export const LEITURAS_DO_KANBAN = [
                 tags: c.labels.map(({ id, name }) => ({ id, nome: name })),
                 tarefas: lido(tarefas, "as tarefas"),
                 contratos: contratos.contratos.map((k) => ({ ...k, leadId: undefined, link_do_word: `/api/contratos/${k.id}/docx` })),
+                na_agenda: eventos ? eventos.filter((e) => e.ate >= diaEmSaoPaulo(new Date())).map((e) => ({ id: e.id, tipo: e.tipo, titulo: e.titulo, dia: e.dia, horario: horario(e), alunos: e.alunos })) : "a agenda do Google não respondeu agora",
                 passeios_feitos: lido(passeios, "os passeios"),
                 followup: { ativo: c.followupAtivo, dias: c.followupDias, hora: c.followupHora, ja_enviado: c.followupEnviado, ultimo_passeio: c.ultimoPasseio },
                 pos_passeio_enviado: c.posPasseioEnviado,
@@ -193,7 +196,7 @@ export const LEITURAS_DO_KANBAN = [
             if (!passeio || (await passeioEhDoLead(lead, passeio))) return { rascunho: pronto };
             const nome = nomeDoPasseio(passeio);
             // Oferecer um passeio novo é venda, e quem decide é a pessoa. Quando a recusa dizia "ou ponha o nome no texto", o modelo só punha o nome.
-            if (!pediuOferta(ditos, nome)) recusar(`Nem a ficha nem a conversa dizem que o passeio deste lead é ${nome}. Refaça o texto sem nenhum dado de ${nome} e sem o nome dele: diga ao cliente que vai confirmar e pergunte para qual passeio é.`);
+            if (!pediuOferta(ditos, nome)) recusar(`Nem a ficha nem a conversa dizem que o passeio deste lead é ${nome}. Refaça o texto sem nenhum dado de ${nome} e sem o nome dele: diga ao cliente que vai confirmar com a equipe e já retorna, e avise a pessoa de que a ficha não diz qual é o passeio.`);
             // Sem o nome, o cliente leria como se fosse o passeio dele.
             if (!citaPasseio(a.texto, nome)) recusar(`O cliente ainda não escolheu ${nome}. Escreva o nome no texto, como sugestão.`);
             return { rascunho: { ...pronto, aviso: `Usa dados de ${nome}, que não está na ficha nem na conversa. Confira se é esse o passeio.` } };
