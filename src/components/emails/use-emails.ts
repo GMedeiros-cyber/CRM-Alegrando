@@ -115,13 +115,13 @@ export function useEmails() {
         return !!r;
     }
     async function continuar(ids: string[]) { if (await gravar(() => acoes.voltarEnvio(ids))) certo("Voltou para a fila"); await relerTudo(); }
-    async function mandarDeNovo(id: string, email: string, frase: string) {
+    async function mandarDeNovo(id: string, email: string, frase: string, onVolta: () => void) {
         const r = await gravar(() => acoes.mandarDeNovo(id, email));
-        if (!r) return false;
+        if (!r) return null;
         const segurar = soltarDepois([r.id]);
-        certo(r.campo ? `${frase} A ficha também foi corrigida.` : frase, async () => { segurar(); await gravar(() => acoes.desfazerDeNovo(r.id, id, r.campo)); await relerTudo(); });
+        certo(!r.campo ? frase : r.antes ? `${frase} A ficha também foi corrigida.` : `${frase} Este endereço ficou na ficha.`, async () => { segurar(); await gravar(() => acoes.desfazerDeNovo(r.id, id, r.campo, r.antes)); await relerTudo(); onVolta(); });
         await relerTudo();
-        return true;
+        return r.id;
     }
     async function tentarFalhas(alvo: { envioId: string } | { id: string }) {
         const r = await gravar(() => acoes.tentarFalhas(alvo)), foi = !!r && !!(await gravar(() => acoes.soltarEnvio(r.ids)));

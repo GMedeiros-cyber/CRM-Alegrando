@@ -176,7 +176,13 @@ export function Emails() {
                                 <div className="flex min-h-0 min-w-0 flex-1" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && lendo) fecharConversa(); }}>
                                     <Leitura key={`${aberta.id}-${volta}`} c={aberta} saindo={uso.saindo.get(aberta.id)} etapas={caixa.etapas} passeio={caixa.passeios.find((p) => p.leadId === aberta.leadId)} hoje={hoje} agora={agora} onVoltar={fecharConversa} onResumo={(t) => uso.guardarResumo(aberta.id, t)} onTarefa={() => void virarTarefa(aberta)} onPerguntar={() => abrirIa()} onErro={errado}
                                         onResponder={(texto, anexos) => { const c = aberta; uso.responder(c, texto, anexos, () => { guardarResposta(c.id, { texto, anexos }); setVolta((v) => v + 1); }); }}
-                                        onDeNovo={(email) => (email ? uso.mandarDeNovo(aberta.ultimoEnvio, email, `Mandando de novo para ${email}.`) : uso.tentarFalhas({ id: aberta.ultimoEnvio }))} onParar={() => void uso.parar({ id: aberta.ultimoEnvio }, "Não vai mais sair")} onOutro={() => escreverEnvio({ para: { ...SEM_NINGUEM, leads: [aberta.leadId!] } })} />
+                                        onDeNovo={async (email) => {
+                                            if (!email) return uso.tentarFalhas({ id: aberta.ultimoEnvio });
+                                            // Virou outra conversa: a pessoa continua vendo o que mandou.
+                                            const antiga = aberta.id, novo = await uso.mandarDeNovo(aberta.ultimoEnvio, email, `Mandando de novo para ${email}.`, () => setEscolhida(antiga));
+                                            if (novo) { if (filtro) setFiltro(null); setEscolhida(novo); destacar(novo); }
+                                            return !!novo;
+                                        }} onParar={() => void uso.parar({ id: aberta.ultimoEnvio }, "Não vai mais sair")} onOutro={() => escreverEnvio({ para: { ...SEM_NINGUEM, leads: [aberta.leadId!] } })} />
                                 </div>
                             ) : <div className={cn("grid flex-1 place-items-center rounded-[28px] bg-white p-8 text-center text-[14px] dark:bg-[#192131]", MUDO)}><p className="max-w-[300px]"><b className="mb-1 block font-titulo text-[21px] font-semibold leading-7 text-[#171614] dark:text-white">{conversas.length ? "Nada neste filtro" : "A caixa está vazia"}</b>{conversas.length ? "Escolha outro filtro ao lado." : "Os e-mails trocados com as escolas aparecem aqui."}</p></div>)}
                         </div>

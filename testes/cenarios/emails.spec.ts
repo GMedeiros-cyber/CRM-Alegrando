@@ -132,10 +132,11 @@ test("não chegou: usa o endereço do WhatsApp, corrige a ficha e volta atrás",
     await expect(t.leitura).toContainText("O endereço contato6@exemplo.com não recebeu");
     await t.leitura.getByRole("button", { name: "Trocar e mandar de novo" }).click();
     await expect(t.aviso("A ficha também foi corrigida")).toBeVisible();
+    await expect(t.leitura, "continua vendo o que mandou").toContainText("para secretaria@seis.com.br");
     await t.desfazer();
+    await expect(t.leitura).toContainText("O endereço contato6@exemplo.com não recebeu");
     await expect.poll(async () => (await mundo.lead(TEL(6)))!.email).toBe("contato6@exemplo.com");
     await expect(t.filtro("Não chegaram")).toContainText("1");
-    await t.linha("Confirmação do passeio").click();
     await t.leitura.getByRole("button", { name: "Trocar e mandar de novo" }).click();
     await expect.poll(async () => (await entregues()).map((e) => e.to), { timeout: 12_000 }).toEqual(["secretaria@seis.com.br"]);
     expect((await mundo.lead(TEL(6)))!.email).toBe("secretaria@seis.com.br");

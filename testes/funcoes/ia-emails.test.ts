@@ -14,7 +14,7 @@ const LEAD = (n: number) => id("c", n + 1), ENVIO = id("3", 1), ha = (h: number)
 const mandou = (n: number, x: object = {}) => mundo.inserir("email_sends", { id: id("1", n), lead_id: LEAD(n), recipient_email: `contato${n}@exemplo.com`, subject: "Termo", body: "<p>Segue</p>", status: "sent", sent_at: ha(30), created_at: ha(30), gmail_thread_id: `t${n}`, ...x });
 const respondeu = (n: number, x: object = {}) => mundo.inserir("email_replies", { id: id("2", n), email_send_id: id("1", n), lead_id: LEAD(n), gmail_message_id: `r${n}`, gmail_thread_id: `t${n}`, from_email: `contato${n}@exemplo.com`, from_name: "Marina", subject: "Re: Termo", body_text: "Pode ser na quarta?", received_at: ha(1), created_at: ha(1), ...x });
 async function comEnvio(...situacoes: ("sent" | "scheduled")[]) {
-    await mundo.inserir("email_envios", { id: ENVIO, titulo: "Zoológico", publico: "4 contatos", assunto: "Zoológico", texto: "Oi", created_at: ha(30) });
+    await mundo.inserir("email_envios", { id: ENVIO, titulo: "Zoológico", publico: "4 contatos", assunto: "Zoológico", texto: "Oi", bloco: { titulo: "Zoo", itens: [], imagem: "zoo", botao: null }, created_at: ha(30) });
     for (const [i, status] of situacoes.entries()) await mandou(i * 2, { origem: "massa", envio_id: ENVIO, nome: `Colégio Exemplo ${i * 2}`, status, ...(status === "scheduled" && { scheduled_for: new Date(Date.now() + 9e7).toISOString() }) });
 }
 const noN8n = async () => (await mundo.saidas()).filter((s) => s.para === "n8n") as unknown as { corpo: { items: { to: string; body: string; replyTo?: string }[] } }[];
@@ -66,7 +66,7 @@ test("prepara um envio com a conta certa de quem recebe, e não manda nada", asy
     await recusa("preparar_envio", { ...base, lead_ids: [LEAD(1)] }, /tem e-mail/);
     await comEnvio("sent", "sent"); await respondeu(0);
     const l = await ler<R>("preparar_envio", { ...base, quadro: null, lembrar_envio_id: ENVIO });
-    assert.deepEqual([l.vao_receber, l.rascunho.envio!.para.lembra, l.rascunho.envio!.conteudo.bloco], [1, ENVIO, null]);
+    assert.deepEqual([l.vao_receber, l.rascunho.envio!.para.lembra, l.rascunho.envio!.conteudo.bloco?.titulo], [1, ENVIO, "Zoo"]);
     assert.deepEqual([(await noN8n()).length, (await mundo.tabela("email_sends")).length], [0, 2]);
 });
 test("guarda na ficha só o endereço que o contato escreveu", async () => {

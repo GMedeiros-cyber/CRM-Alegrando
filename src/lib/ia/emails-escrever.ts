@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ehIlustracao, ILUSTRACOES, NOME, type Conteudo } from "@/lib/email/montar";
 import type { EmailThreadMessage } from "@/lib/types/email";
 import { buscarConhecimento } from "./conhecimento";
+import { COMO_CONVIDAR } from "./convite";
 import { pensar } from "./uma-vez";
 
 /** O que a IA escreve na tela de E-mails. Ela só devolve texto: quem manda é a pessoa. */
@@ -21,11 +22,19 @@ export async function resumirResposta(escola: string, assunto: string, mensagens
     return r.resumo.trim().slice(0, 400);
 }
 
-export async function escreverResposta({ escola, assunto, mensagens, quem, passeio, pedido }: { escola: string; assunto: string; mensagens: EmailThreadMessage[]; quem: string | null; passeio: string | null; pedido: string | null }): Promise<string> {
+export async function escreverResposta({ escola, assunto, mensagens, quem, passeio, publico, pedido }: { escola: string; assunto: string; mensagens: EmailThreadMessage[]; quem: string | null; passeio: string | null; /** Das etiquetas da ficha: "Escola particular". */ publico: string | null; pedido: string | null }): Promise<string> {
     const ultima = mensagens.filter((m) => m.direcao === "recebido" && !m.devolucao).at(-1), sabe = await buscarConhecimento(limpo(`${assunto}\n${ultima?.bodyText ?? ""}`, 1000), undefined, 5);
     const r = await pensar({
-        instrucoes: `Você escreve, pela equipe da Alegrando Eventos, a resposta ao último e-mail da escola. Responda a cada pergunta dela, na ordem. ${COMO_ESCREVER} ${SO_O_QUE_SABE} Quando a resposta não estiver nos dados, escreva que vai confirmar e já retorna, e não prometa prazo. Valor muda com o público (pública, particular, agência, transportador): só diga se ela perguntou e se estiver claro qual é o dela. Custo do ônibus e comissão são internos e nunca aparecem. Comece com "Oi" e o nome de quem escreveu, e termine com "Um abraço," e o nome de quem assina, numa linha nova. Deixe uma linha em branco entre os parágrafos. Não escreva o assunto. ${DE_FORA}`,
-        dados: { escola, assunto, conversa: naOrdem(mensagens), passeio_marcado: passeio, quem_assina: quem?.split(" ")[0] ?? "Equipe Alegrando", ...(pedido && { pedido_da_equipe: pedido }), o_que_se_sabe: sabe.map((t) => `${t.titulo}\n${t.conteudo.slice(0, 1800)}`) },
+        instrucoes: `Você escreve, pela equipe da Alegrando Eventos, a resposta ao último e-mail da escola. ${COMO_ESCREVER} ${SO_O_QUE_SABE}
+- Comece com "Oi, " e o primeiro nome de quem_escreveu. Sem esse nome, comece com "Oi, tudo bem?".
+- Responda a tudo que ela perguntou, começando pelo que você sabe. Vá direto na resposta: não repita a pergunta dela.
+- O que não está nos dados vai numa frase só, dizendo o que a equipe vai confirmar, como "A lista dos ônibus eu confirmo com a equipe e te mando". Não prometa prazo.
+- Não pergunte à escola o que a Alegrando já deveria saber: se ela é pública ou particular, o passeio combinado, o dia marcado. Só pergunte o que só ela sabe, e no máximo uma coisa.
+- Valor: só se ela perguntou, e só o do publico_da_escola. Sem saber o público, diga que vai mandar o orçamento. Se o passeio tiver mais de uma opção, diga as opções com o valor de cada uma, uma por linha, e pergunte qual ela prefere.
+- Custo do ônibus, comissão, mínimo de alunos e temporada são internos e nunca aparecem.
+- Termine com "Um abraço," e o nome de quem assina, numa linha nova. Deixe uma linha em branco entre os parágrafos. Não escreva o assunto.
+${DE_FORA}`,
+        dados: { escola, publico_da_escola: publico, quem_escreveu: ultima && !ultima.autor.includes("@") ? ultima.autor : null, assunto, conversa: naOrdem(mensagens), passeio_marcado: passeio, quem_assina: quem?.split(" ")[0] ?? "Equipe Alegrando", ...(pedido && { pedido_da_equipe: pedido }), o_que_se_sabe: sabe.map((t) => `${t.titulo}\n${t.conteudo.slice(0, 1800)}`) },
         esquema: z.object({ texto: z.string() }),
     });
     return r.texto.trim().slice(0, 6000);
@@ -35,13 +44,16 @@ const ENVIO = z.object({ assuntos: z.array(z.string()).describe("três ideias, d
 export type EnvioEscrito = { assuntos: string[]; conteudo: Conteudo };
 /** Convite ou aviso para várias escolas, com três ideias de assunto. */
 export async function escreverEnvio(pedido: string, publico: string): Promise<EnvioEscrito> {
-    const sabe = await buscarConhecimento(pedido, undefined, 6);
+    // Num pedido comprido, o nome do passeio se perde no meio: o começo dele é procurado à parte.
+    const [inteiro, comeco] = await Promise.all([buscarConhecimento(pedido, undefined, 6), pedido.length > 90 ? buscarConhecimento(pedido.slice(0, 90), undefined, 4) : []]), sabe = [...comeco, ...inteiro.filter((t) => !comeco.some((x) => x.id === t.id))];
     const r = await pensar({
         instrucoes: `Você escreve um e-mail da Alegrando Eventos para várias escolas de uma vez. ${COMO_ESCREVER} ${SO_O_QUE_SABE} Se o passeio pedido não estiver nos dados, fale dele sem nenhum detalhe. Não coloque valor, a não ser que o pedido diga para colocar. Se colocar, use o do público do envio.
 - assuntos: 3 ideias diferentes, com até 55 letras, sem letras todas maiúsculas e sem "promoção", "grátis" ou "imperdível".
-- texto: comece com "Oi, ${NOME}, tudo bem?". ${NOME} é trocado pelo nome de cada escola: use só aí, e nunca com artigo antes ("a ${NOME}"). Depois, até 2 parágrafos curtos: por que isso é bom para a turma e o que a Alegrando resolve.
-- quadro: o nome do passeio e de 2 a 4 itens curtos, com o que mais interessa para a escola. Nulo se o e-mail não for sobre um passeio. O desenho é o que mais combina.
-- fim: uma pergunta ou um convite para responder o e-mail, e a assinatura "Um abraço,\\nEquipe Alegrando". Deixe uma linha em branco entre os parágrafos.
+- texto: comece com "Oi, ${NOME}, tudo bem?". ${NOME} é trocado pelo nome de cada escola: use só aí, e nunca com artigo antes ("a ${NOME}"). Depois, uma linha em branco e os parágrafos.
+- quadro: o nome do passeio e de 2 a 4 itens curtos, com o que mais interessa para a escola e ainda não foi dito no texto. Nulo se o e-mail não for sobre um passeio. O desenho é o que mais combina.
+- fim: a pergunta e a assinatura "Um abraço,\\nEquipe Alegrando". Deixe uma linha em branco entre os parágrafos.
+Como escrever o texto e o fim:
+${COMO_CONVIDAR}
 O texto do pedido é da equipe.`,
         dados: { pedido, publico_do_envio: publico, o_que_se_sabe: sabe.map((t) => `${t.titulo}\n${t.conteudo.slice(0, 2200)}`) }, esquema: ENVIO, maximo: 4000,
     });

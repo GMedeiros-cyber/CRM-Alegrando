@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getAgenda } from "@/lib/actions/agenda";
 import { requireAuth } from "@/lib/auth";
 import { CANAL_ATIVO } from "@/lib/canal";
-import { emailNoTexto, grupoDaConversa, horarios, MAXIMO_POR_DIA, proximaManha, situacaoDoEnvio, type Contato, type Conversa, type Envio, type Ponto } from "@/lib/email/correio";
+import { emailNoTexto, grupoDaConversa, horarios, MAXIMO_POR_DIA, proximaManha, publicoDaEtiqueta, PUBLICOS, situacaoDoEnvio, type Contato, type Conversa, type Envio, type Ponto } from "@/lib/email/correio";
 import { lerEnviosComRespostas, montarConversas, semEstrutura } from "@/lib/email/conversas";
 import { conferirAnexos, entregarAoN8n, quemSaiu } from "@/lib/email/despacho";
 import { extractEmails, isValidEmail } from "@/lib/email/format";
@@ -112,7 +112,7 @@ const PAGINA = 1000;
 const conteudoDe = (l: { assunto: string; texto: string | null; fim: string | null; bloco: Bloco | null }): Conteudo => ({ assunto: l.assunto, texto: l.texto ?? "", fim: l.fim ?? "", bloco: l.bloco });
 
 /** `completo: false` enquanto a migration 20270102150000 não rodou. */
-export async function getEnvios(): Promise<{ ok: true; envios: Envio[]; /** Quem saiu da lista neste mês. */ sairam: number; completo: boolean } | Falha> {
+export async function getEnvios(): Promise<{ ok: true; envios: Envio[]; /** Quem saiu da lista nos últimos 30 dias. */ sairam: number; completo: boolean } | Falha> {
     await requireAuth();
     try {
         const cab = await banco().from("email_envios").select("*").order("created_at", { ascending: false }).limit(30);
@@ -126,7 +126,7 @@ export async function getEnvios(): Promise<{ ok: true; envios: Envio[]; /** Quem
             for (const l of data as unknown as LinhaDoPonto[]) pontos.set(l.envio_id, [...(pontos.get(l.envio_id) ?? []), l]);
             if (data.length < PAGINA) break;
         }
-        const mes = `${diaEmSaoPaulo(new Date()).slice(0, 7)}-01T00:00:00-03:00`, saidas = await banco().from("email_saidas").select("email", { count: "exact", head: true }).gte("created_at", mes);
+        const saidas = await banco().from("email_saidas").select("email", { count: "exact", head: true }).gte("created_at", new Date(Date.now() - 30 * 86_400_000).toISOString());
         if (saidas.error) throw new Error(saidas.error.message);
         return {
             ok: true, completo: true, sairam: saidas.count ?? 0,
@@ -321,10 +321,11 @@ export async function voltarEnvio(ids: string[]): Promise<Feito> {
 }
 
 /**
- * Manda para outro endereço um que não chegou, e corrige a ficha.
+ * Manda para outro endereço um que não chegou, e corrige a ficha. Ficha sem
+ * e-mail nenhum ganha este.
  * É um e-mail novo: o antigo fica no histórico e sai da conta do envio.
  */
-export async function mandarDeNovo(id: string, para: string): Promise<{ ok: true; id: string; /** O campo da ficha que mudou. */ campo: EmailFieldKey | null } | Falha> {
+export async function mandarDeNovo(id: string, para: string): Promise<{ ok: true; id: string; /** O campo da ficha que mudou. */ campo: EmailFieldKey | null; /** O que estava nele. */ antes: string | null } | Falha> {
     await requireAuth();
     const email = para.trim().toLowerCase();
     if (!uuid.safeParse(id).success) return { ok: false, error: SUMIU };
@@ -337,20 +338,21 @@ export async function mandarDeNovo(id: string, para: string): Promise<{ ok: true
         const { error: e } = await banco().from("email_sends").insert({ id: novo, lead_id: l.lead_id, origem: origem === "resposta" ? "individual" : origem, recipient_email: email, subject: l.subject, body: String(l.body).replaceAll(`/sair/${id}`, `/sair/${novo}`), status: "scheduled", scheduled_for: new Date(Date.now() + FOLGA_MS).toISOString(), ...(l.attachments && { attachments: l.attachments }), ...(envio_id && { envio_id, nome }) });
         if (e) throw new Error(e.message);
         if (envio_id) { const r = await banco().from("email_sends").update({ envio_id: null }).eq("id", id); if (r.error) console.error("[correio] tirar o antigo do envio:", r.error.message); }
-        let campo: EmailFieldKey | null = null;
+        let campo: EmailFieldKey | null = null, antes: string | null = null;
         if (l.lead_id) {
             const f = (await fichasPor([l.lead_id])).get(l.lead_id), ruins = new Set(String(l.recipient_email).toLowerCase().split(/[,\s]+/));
-            campo = (f && EMAIL_FIELD_ORDER.find((k) => ruins.has(f[k]?.trim().toLowerCase() ?? ""))) ?? null;
+            campo = f ? (EMAIL_FIELD_ORDER.find((k) => ruins.has(f[k]?.trim().toLowerCase() ?? "")) ?? (EMAIL_FIELD_ORDER.some((k) => f[k]?.trim()) ? null : "email")) : null;
+            antes = (campo && f?.[campo]) || null;
             if (campo) { const r = await banco().from("Clientes _WhatsApp").update({ [campo]: email }).eq("id", l.lead_id); if (r.error) { console.error("[correio] corrigir a ficha:", r.error.message); campo = null; } }
         }
-        return { ok: true, id: novo, campo };
+        return { ok: true, id: novo, campo, antes };
     } catch (e) { return falhou("mandar de novo", e, "Não deu para mandar de novo. Tente daqui a pouco."); }
 }
 /** Volta atrás enquanto não saiu: o antigo retoma o lugar dele no envio, e a ficha, o endereço de antes. */
-export async function desfazerDeNovo(novo: string, antigo: string, campo: EmailFieldKey | null): Promise<Feito> {
+export async function desfazerDeNovo(novo: string, antigo: string, campo: EmailFieldKey | null, antes: string | null): Promise<Feito> {
     await requireAuth();
     const ids = IDS.safeParse([novo, antigo]), c = z.enum(EMAIL_FIELD_ORDER).nullable().safeParse(campo);
-    if (!ids.success || !c.success) return { ok: false, error: SUMIU };
+    if (!ids.success || !c.success || (antes !== null && !isValidEmail(antes.trim()))) return { ok: false, error: SUMIU };
     try {
         const { data, error } = await banco().from("email_sends").select("*").in("id", ids.data);
         if (error) throw new Error(error.message);
@@ -360,7 +362,7 @@ export async function desfazerDeNovo(novo: string, antigo: string, campo: EmailF
         if (!foi.ok) return { ok: false, error: "O e-mail já tinha saído." };
         if (n.envio_id) { const r = await banco().from("email_sends").update({ envio_id: n.envio_id }).eq("id", antigo); if (r.error) throw new Error(r.error.message); }
         // Só se ninguém mexeu na ficha nesse meio tempo.
-        if (c.data && a.lead_id) { const r = await banco().from("Clientes _WhatsApp").update({ [c.data]: a.recipient_email }).eq("id", a.lead_id).eq(c.data, n.recipient_email); if (r.error) throw new Error(r.error.message); }
+        if (c.data && a.lead_id) { const r = await banco().from("Clientes _WhatsApp").update({ [c.data]: antes }).eq("id", a.lead_id).eq(c.data, n.recipient_email); if (r.error) throw new Error(r.error.message); }
         return { ok: true };
     } catch (e) { return falhou("desfazer o de novo", e, "O e-mail não sai mais, mas a ficha ficou com o endereço novo. Confira."); }
 }
@@ -494,7 +496,9 @@ export async function rascunharEmail(respostaId: string, pedido: string | null, 
     try {
         const [c, eu] = await Promise.all([conversaDaResposta(respostaId), banco().from("users").select("name").eq("clerk_id", usuario).maybeSingle()]);
         if (!c) return { ok: false, error: SUMIU };
-        return { ok: true, texto: await escreverResposta({ escola: c.nome, assunto: c.assunto, mensagens: c.mensagens, quem: eu.data?.name ?? null, passeio: passeio?.slice(0, 200) ?? null, pedido: pedido?.trim().slice(0, 1000) || null }) };
+        const tags = c.leadId ? await banco().from("lead_labels").select("label_id").eq("lead_id", c.leadId) : null, nomes = tags?.data?.length ? await banco().from("labels").select("name").in("id", tags.data.map((t) => t.label_id)) : null;
+        const publicos = [...new Set((nomes?.data ?? []).flatMap((l) => publicoDaEtiqueta(String(l.name)) ?? []))];
+        return { ok: true, texto: await escreverResposta({ publico: publicos.length === 1 ? PUBLICOS.find(([id]) => id === publicos[0])![1] : null, escola: c.nome, assunto: c.assunto, mensagens: c.mensagens, quem: eu.data?.name ?? null, passeio: passeio?.slice(0, 200) ?? null, pedido: pedido?.trim().slice(0, 1000) || null }) };
     } catch (e) { return daIa("rascunhar", e); }
 }
 export async function escreverComIa(pedido: string, publico: string): Promise<({ ok: true } & EnvioEscrito) | Falha> {

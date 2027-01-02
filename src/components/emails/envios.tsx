@@ -7,8 +7,6 @@ import { cn } from "@/lib/utils";
 import { CARTAO, ENTRA, MUDO, PRETO, REDONDO, TITULO, Voltar } from "@/components/agenda/partes";
 import { FOCO } from "@/components/ui/janela";
 import { CANAL_ATIVO } from "@/lib/canal";
-import { mesDe } from "@/lib/agenda";
-import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
 import { contar, quandoSai, type Contato, type Envio, type Ponto, type Situacao } from "@/lib/email/correio";
 import { Bolinhas, CLARO, LARANJA, Legenda, plural, Sigla } from "./partes";
 
@@ -44,11 +42,11 @@ export function ListaDeEnvios({ envios, aberto, nasceu, agora, onAbrir, onNovo }
 }
 
 export function ResumoDosEnvios({ envios, sairam, achados, comEmail, agora, onAchados, className }: { envios: Envio[]; sairam: number; /** Nulo enquanto lê. */ achados: number | null; comEmail: number; agora: Date; onAchados: () => void; className?: string }) {
-    const mes = diaEmSaoPaulo(agora).slice(0, 7), doMes = envios.filter((e) => diaEmSaoPaulo(new Date(e.ultimo ?? e.criadoEm)).startsWith(mes)), soma = (s: Situacao) => doMes.reduce((t, e) => t + contar(e.pontos, s), 0), foram = soma("respondeu") + soma("chegou") + soma("nao");
+    const recentes = envios.filter((e) => agora.getTime() - Date.parse(e.ultimo ?? e.criadoEm) < 30 * 86_400_000), soma = (s: Situacao) => recentes.reduce((t, e) => t + contar(e.pontos, s), 0), foram = soma("respondeu") + soma("chegou") + soma("nao");
     return (
         <div className={cn("gap-3", className)}>
-            <section aria-label="Envios do mês" className={cn(PRETO, ENTRA)}>
-                <h2 className={TITULO}>Em {mesDe(`${mes}-01`)}</h2>
+            <section aria-label="Envios dos últimos 30 dias" className={cn(PRETO, ENTRA)}>
+                <h2 className={TITULO}>Últimos 30 dias</h2>
                 <p className="mt-2 flex items-end gap-2.5"><b className="font-titulo text-[60px] font-semibold leading-[56px] tracking-[-0.055em] tabular-nums">{soma("respondeu")}</b><span className="font-titulo text-[15px] font-semibold leading-6">{soma("respondeu") === 1 ? "respondeu" : "responderam"}</span></p>
                 <dl className="mt-3.5 grid grid-cols-3 gap-1.5">{[[foram, foram === 1 ? "enviado" : "enviados"], [soma("nao"), soma("nao") === 1 ? "não chegou" : "não chegaram"], [sairam, sairam === 1 ? "saiu da lista" : "saíram da lista"]].map(([n, t]) => <div key={t} className="flex flex-col-reverse justify-end rounded-[16px] bg-[#2C2A27] px-3 py-2.5 dark:bg-[#1e2536]"><dt className="text-[13px] leading-[17px] text-[#C9C1B3]">{t}</dt><dd className="font-titulo text-[21px] font-semibold leading-[26px] tabular-nums">{n}</dd></div>)}</dl>
             </section>

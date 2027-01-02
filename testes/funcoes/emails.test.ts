@@ -135,7 +135,7 @@ test("não chegou: manda para o outro endereço, corrige a ficha e a conversa an
     const antes = (await certo(getCaixa())).conversas[0];
     assert.deepEqual(antes.sugestao, { email: "direcao@certo.com.br", de: "no WhatsApp" });
     const x = await certo(mandarDeNovo(antes.ultimoEnvio, antes.sugestao!.email));
-    await certo(desfazerDeNovo(x.id, antes.ultimoEnvio, x.campo));
+    await certo(desfazerDeNovo(x.id, antes.ultimoEnvio, x.campo, x.antes));
     assert.deepEqual([(await mundo.lead(TEL(6)))!.email, (await certo(getCaixa())).conversas.map((c) => c.grupo)], ["contato6@exemplo.com", ["voltou"]]);
     const r = await certo(mandarDeNovo(antes.ultimoEnvio, antes.sugestao!.email));
     assert.equal(r.campo, "email");
@@ -144,7 +144,14 @@ test("não chegou: manda para o outro endereço, corrige a ficha e a conversa an
     assert.deepEqual((await noN8n())[0].corpo.items.map((i) => [i.to, i.subject]), [["direcao@certo.com.br", "Termo"]]);
     assert.deepEqual((await certo(getCaixa())).conversas.map((c) => [c.email, c.grupo]), [["direcao@certo.com.br", "escola"]]);
     await falha(mandarDeNovo(r.id, "sem arroba"), /não parece certo/);
-    await falha(desfazerDeNovo(r.id, antes.ultimoEnvio, r.campo), /já tinha saído/);
+    await falha(desfazerDeNovo(r.id, antes.ultimoEnvio, r.campo, r.antes), /já tinha saído/);
+});
+test("ficha sem e-mail nenhum ganha o endereço que funcionou, e volta a ficar sem", async () => {
+    await mandou(1, { recipient_email: "errado@um.com.br" }); await voltou(1);
+    const r = await certo(mandarDeNovo(id("1", 1), "certo@um.com.br")), daFicha = async () => (await mundo.lead(TEL(1)))!.email;
+    assert.deepEqual([r.campo, r.antes, await daFicha()], ["email", null, "certo@um.com.br"]);
+    await certo(desfazerDeNovo(r.id, id("1", 1), r.campo, r.antes));
+    assert.equal(await daFicha(), null);
 });
 test("num envio, o reenviado troca de lugar com o que voltou, e as falhas nossas vão juntas", async () => {
     const r = await certo(criarEnvio(NOVO)), [a, b] = r.ids;
@@ -153,7 +160,7 @@ test("num envio, o reenviado troca de lugar com o que voltou, e as falhas nossas
     const situacao = async () => (await certo(getEnvios())).envios[0].pontos.map((p) => p.s).sort();
     assert.deepEqual(await situacao(), ["fila", "nao", "nao"]);
     const y = await certo(mandarDeNovo(a, "novo@escola.com.br"));
-    await certo(desfazerDeNovo(y.id, a, y.campo));
+    await certo(desfazerDeNovo(y.id, a, y.campo, y.antes));
     assert.deepEqual(await situacao(), ["fila", "nao", "nao"]);
     const n = await certo(mandarDeNovo(a, "novo@escola.com.br"));
     assert.ok((await sends()).find((l) => l.id === n.id)!.body.includes(`/sair/${n.id}`));
@@ -234,6 +241,9 @@ test("rascunho e envio escritos pela IA só voltam para a tela", async () => {
     await mandou(0); await respondeu(0);
     await mundo.roteiro({ texto: JSON.stringify({ texto: "Oi, Marina!\n\nPode, sim." }) }, { texto: JSON.stringify({ assuntos: ["A", "A", "B"], texto: "Oi, {escola}, tudo bem?", fim: "Um abraço", quadro: { titulo: "Zoo", itens: ["1", "2"], desenho: "zoo" } }) }, { texto: "isto não é json" }, { recusa: [429, "insufficient_quota"] });
     assert.equal((await certo(rascunharEmail(id("2", 0), "diga que sim", "Zoo, em 5 dias"))).texto, "Oi, Marina!\n\nPode, sim.");
+    // Quem escreveu e o público vão junto: sem isso ela cumprimentava a escola e perguntava se era particular.
+    const dados = JSON.stringify((await mundo.pedidosDaIa())[0].input);
+    assert.match(dados, /quem_escreveu[^,]*Marina/); assert.match(dados, /publico_da_escola[^,]*Escola particular/);
     const e = await certo(escreverComIa("convite para o zoológico", "3 contatos"));
     assert.deepEqual([e.assuntos, e.conteudo.assunto, e.conteudo.bloco], [["A", "B"], "A", { titulo: "Zoo", itens: ["1", "2"], imagem: "zoo", botao: null }]);
     await falha(escreverComIa("convite", "x"), /se atrapalhou/);
