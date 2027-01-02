@@ -217,10 +217,10 @@ test.describe("passeio", () => {
         await follow.getByLabel("Dias após o passeio").fill("0");
         await expect(follow.getByRole("alert")).toBeVisible();
         await follow.getByLabel("Dias após o passeio").fill("30");
-        await follow.getByLabel("Horário").fill("14:30");
+        await follow.getByLabel("Horário").selectOption("14:00");
         await follow.getByRole("button", { name: "Salvar prazo" }).click();
-        await expect(follow.getByText(/às 14:30.*30 dias após/)).toBeVisible();
-        await expect.poll(() => lead(9)).toMatchObject({ followup_dias: 30, followup_hora: "14:30" });
+        await expect(follow.getByText(/às 14:00.*30 dias após/)).toBeVisible();
+        await expect.poll(() => lead(9)).toMatchObject({ followup_dias: 30, followup_hora: "14:00" });
 
         await follow.getByRole("button", { name: "Enviar agora" }).click();
         expect(await mundo.whatsapp("send-text"), "um toque só não envia").toEqual([]);

@@ -191,6 +191,25 @@
 @keyframes tarefa-cai { from { transform: translateY(-34px) scale(0.96); opacity: 0; } }
 @keyframes tarefa-lava { from { transform: translateY(100%); } 50% { transform: none; opacity: 1; } to { transform: none; opacity: 0; } }
 /* Agenda: o evento que chega cresce do lugar, e os dias livres piscam um depois do outro. */
+/* A seta dos campos de escolher. Fora das classes porque o juntador de classes trocava a cor de fundo por ela. */
+.com-seta {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23817a70' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  background-size: 12px;
+}
+/* Modelos: o ônibus anda pela rua até a mensagem escolhida, e o texto muda no lugar. */
+@keyframes rua-anda { to { background-position: -34px 0; } }
+@keyframes rua-desce { to { background-position: 0 -34px; } }
+@keyframes bus-treme { to { transform: translateY(-1.5px); } }
+@keyframes bus-roda { to { transform: rotate(360deg); } }
+@keyframes balao-chega { from { transform: scale(0.7) translateY(14px); opacity: 0; } }
+@keyframes campo-troca { from { transform: scaleY(0); } 60% { transform: scaleY(1.15); } to { transform: none; } }
+@keyframes folha-le { from { top: -130px; } to { top: 105%; } }
+@keyframes cursor-pisca { 50% { opacity: 0.1; } }
+/* Configurações: o pulso de cada conexão. */
+@keyframes conexao-onda { to { transform: scale(3); opacity: 0; } }
+@keyframes conexao-bate { from { stroke-dashoffset: 420; } to { stroke-dashoffset: -420; } }
 @keyframes email-ponto { from { transform: scale(0); } 55% { transform: scale(1.5); } }
 @keyframes agenda-nasce { from { transform: scale(0.3); opacity: 0; } }
 @keyframes agenda-pisca { 45% { transform: scale(1.05); } }

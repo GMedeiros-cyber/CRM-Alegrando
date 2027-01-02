@@ -25,7 +25,8 @@ type Resultado<T = undefined> = T extends undefined
 
 function traduzErro(code: string | undefined, message: string): string {
     if (code === "23505") return "Já existe uma resposta com esse atalho.";
-    return message;
+    console.error("[respostas]", message);
+    return "Não deu para salvar agora. Tente de novo.";
 }
 
 export async function listRespostasRapidas(incluirInativas = false): Promise<RespostaRapida[]> {
@@ -84,6 +85,16 @@ export async function deleteRespostaRapida(id: string): Promise<Resultado> {
     if (!parsed.success) return { ok: false, error: "Id inválido." };
     const supabase = createServerSupabaseClient();
     const { error } = await supabase.from("respostas_rapidas").delete().eq("id", parsed.data);
-    if (error) return { ok: false, error: error.message };
+    if (error) return { ok: false, error: traduzErro(error.code, error.message) };
+    return { ok: true };
+}
+
+/** Desfaz a exclusão: a resposta volta com o mesmo lugar na lista. */
+export async function voltarRespostaRapida(r: RespostaRapida): Promise<Resultado> {
+    await requireAuth();
+    const id = z.string().uuid().safeParse(r.id), parsed = respostaSchema.safeParse(r);
+    if (!id.success || !parsed.success) return { ok: false, error: "Não deu para trazer a resposta de volta." };
+    const { error } = await createServerSupabaseClient().from("respostas_rapidas").insert({ id: id.data, ...parsed.data });
+    if (error) return { ok: false, error: traduzErro(error.code, error.message) };
     return { ok: true };
 }

@@ -1,8 +1,11 @@
 "use server";
 
 import { requireAuth } from "@/lib/auth";
-import { LIMITE_MODELO_BYTES, validarModeloContrato } from "@/lib/contrato-docx";
-import { infoModelos, trocarModelo, voltarParaAnterior, type InfoModelos } from "@/lib/modelo-contrato-storage";
+import { CANAL_ATIVO } from "@/lib/canal";
+import { dadosDoContrato, LIMITE_MODELO_BYTES, validarModeloContrato, type LeadParaContrato } from "@/lib/contrato-docx";
+import { folhaDoModelo, type Linha } from "@/lib/contrato-previa";
+import { infoModelos, lerModelo, trocarModelo, voltarParaAnterior, type InfoModelos } from "@/lib/modelo-contrato-storage";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 // Arquivo "use server": só funções async exportadas (SKILL §8, item 11).
 
@@ -11,9 +14,38 @@ type Resultado = { ok: true; info: InfoModelos | null } | { ok: false; error: st
 
 const releitura = () => infoModelos().catch((e) => { console.error("[modelos]", e instanceof Error ? e.message : e); return null; });
 
-export async function infoModeloContrato(): Promise<InfoModelos> {
+/** Uma escola com contrato, para ver a folha com os dados dela. `dados` traz vazio o que falta na ficha. */
+export type ContratoNaFolha = { id: string; leadId: string; telefone: string; escola: string; destino: string | null; dia: string | null; dados: Record<string, string> };
+export type DadosDoModelo = { info: InfoModelos; /** Nulo: nenhum modelo enviado. */ folha: Linha[] | null; contratos: ContratoNaFolha[] };
+
+const numero = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+type LinhaDoContrato = { id: string; lead_id: string; data_passeio: string | null; destino: string | null; qtd_alunos: number | null; qtd_professores: number | null; valor_por_aluno: unknown; valor_total: unknown; forma_pagamento: string | null; observacoes: string | null };
+/** Os últimos contratos, com o valor de cada campo pela mesma conta que gera o Word. */
+async function contratosRecentes(): Promise<ContratoNaFolha[]> {
+    const banco = createServerSupabaseClient(), { data, error } = await banco.from("contratos").select("id, lead_id, data_passeio, destino, qtd_alunos, qtd_professores, valor_por_aluno, valor_total, forma_pagamento, observacoes").order("created_at", { ascending: false }).limit(40);
+    if (error) throw new Error(error.message);
+    const linhas = data as LinhaDoContrato[];
+    if (!linhas.length) return [];
+    const r = await banco.from("Clientes _WhatsApp").select("id, telefone, nome, cnpj, endereco, responsavel, diretora_nome, coordenadora_nome").eq("canal", CANAL_ATIVO).in("id", [...new Set(linhas.map((l) => l.lead_id))]);
+    if (r.error) throw new Error(r.error.message);
+    const donos = new Map((r.data as (LeadParaContrato & { id: string; telefone: string | number })[]).map((l) => [l.id, l])), agora = new Date();
+    return linhas.flatMap((c) => {
+        const l = donos.get(c.lead_id);
+        return l ? [{ id: c.id, leadId: l.id, telefone: String(l.telefone), escola: l.nome?.trim() || String(l.telefone), destino: c.destino, dia: c.data_passeio, dados: dadosDoContrato(l, { ...c, valor_por_aluno: numero(c.valor_por_aluno), valor_total: numero(c.valor_total) }, agora) }] : [];
+    });
+}
+
+export async function getModeloDoContrato(): Promise<({ ok: true } & DadosDoModelo) | { ok: false; error: string }> {
     await requireAuth();
-    return infoModelos();
+    try {
+        const info = await infoModelos(), bytes = info.atual ? await lerModelo("atual") : null;
+        // Sem a lista, a folha continua servindo para conferir o texto.
+        const contratos = bytes ? await contratosRecentes().catch((e) => { console.error("[modelos] contratos:", e instanceof Error ? e.message : e); return []; }) : [];
+        return { ok: true, info, folha: bytes ? folhaDoModelo(bytes) : null, contratos };
+    } catch (e) {
+        console.error("[modelos] contrato:", e instanceof Error ? e.message : e);
+        return { ok: false, error: "Não deu para ler o modelo de contrato agora." };
+    }
 }
 
 /**

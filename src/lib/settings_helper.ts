@@ -42,20 +42,6 @@ const PLACEHOLDER = /\{\{?\s*([a-z_]+)\s*\}?\}/gi;
  * Substitui TODAS as ocorrências: o `.replace()` com string trocava só a
  * primeira, então um texto com dois `{nome}` saía meio preenchido.
  */
-/**
- * Texto do pós-passeio, pela mesma substituição do resto (`applyPlaceholders`).
- *
- * Antes era `.replace("{nome}").replace("{link}")`: só a primeira ocorrência,
- * só chave simples, e lead sem nome saía "Olá !". Para os textos atuais o
- * resultado é o mesmo (teste em settings_helper.test.ts). Sem nome devolve
- * `null`: `applyPlaceholders` deixaria `{nome}` literal, e o envio é imediato,
- * sem ninguém revisar — melhor recusar e pedir o nome.
- */
-export function mensagemPosPasseio(template: string, nome: string, link: string): string | null {
-    if (!nome.trim()) return null;
-    return applyPlaceholders(template, { nome, link });
-}
-
 export function applyPlaceholders(template: string, vars: VarsPlaceholder): string {
     // Um link só, dois nomes: tanto faz qual o texto usa e qual quem chama
     // passou. Resolver só num sentido deixava `{{link_google}}` literal

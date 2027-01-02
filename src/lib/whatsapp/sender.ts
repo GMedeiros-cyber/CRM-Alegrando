@@ -752,3 +752,14 @@ export async function deleteEvolutionMessage(
     return { success: false, error: String(err) };
   }
 }
+
+/** O aparelho está ligado à Z-API? Não manda nada. `null`: em modo de teste, não há o que perguntar. */
+export async function estadoDoWhatsApp(): Promise<{ ligado: boolean; motivo?: string } | null> {
+  if (simulacaoLigada() && !zapiDeMentira()) return null;
+  const { instance, token, clientToken } = credenciaisZapi();
+  if (!instance || !token || !clientToken) return { ligado: false, motivo: "sem credencial" };
+  const r = await fetchZapi(`${zapiBase(instance, token)}/status`, { headers: buildZapiHeaders(clientToken) }, 10_000);
+  if (!r.ok) return { ligado: false, motivo: `Z-API respondeu ${r.status}` };
+  const j = (await r.json()) as { connected?: boolean; smartphoneConnected?: boolean; error?: string };
+  return { ligado: j.connected === true, motivo: j.connected ? undefined : j.error };
+}

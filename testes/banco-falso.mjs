@@ -61,6 +61,8 @@ const PADRAO = {
     roteiro_passos: () => ({ quem: [], tirado_em: null }),
     kanban_columns: () => ({ slug: null, fase: null, dias_limite: 14 }),
     respostas_rapidas: () => ({ ordem: 0, ativo: true }),
+    // Os passeios são numerados, como no banco real.
+    documents: () => ({ id: Math.max(0, ...T.documents.map((d) => d.id)) + 1, metadata: null, embedding: null, destaque: false }),
     ia_acoes: () => ({ situacao: "pendente", aviso: null, cuidado: false, antes: null, depois: null, saida: null, erro: null, decidida_em: null }),
     ia_mensagens: () => ({ texto: "", secao: null, lead_id: null, pedido_id: null, rascunhos: [], erro: null }),
     ia_conhecimento: () => ({ parte: 0, embedding: null, criado_por: null, criado_por_nome: null }),
@@ -70,7 +72,7 @@ const PADRAO = {
     email_modelos: () => ({ assunto: "", texto: "", fim: "", bloco: null, tirado_em: null }),
     email_saidas: () => ({ email_send_id: null }),
 };
-const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"], email_saidas: ["email"] };
+const CHAVE_UNICA = { crm_settings: ["chave"], "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"], email_saidas: ["email"] };
 /** Índice único com mais de uma coluna, em que nulo não conta. */
 const UNICAS = { lead_tasks: ["evento_id", "passo_id"] };
 
@@ -388,7 +390,7 @@ function rest(q, r, url, corpo) {
 
 function arquivo(q, r, chave, corpo) {
     if (regras.quebrar.includes("arquivo") && q.method === "PUT") { r.statusCode = 500; return r.end(); }
-    if (q.method === "PUT" || q.method === "POST") { arquivos.set(chave, { tipo: q.headers["content-type"], corpo }); r.setHeader("content-type", "application/json"); return r.end(q.method === "POST" ? JSON.stringify({ Key: chave }) : undefined); }
+    if (q.method === "PUT" || q.method === "POST") { arquivos.set(chave, { tipo: q.headers["content-type"], corpo, em: agora() }); r.setHeader("content-type", "application/json"); return r.end(q.method === "POST" ? JSON.stringify({ Key: chave }) : undefined); }
     if (q.method === "DELETE") { arquivos.delete(chave); r.statusCode = 204; return r.end(); }
     const a = arquivos.get(chave);
     if (!a) { r.statusCode = 404; return r.end(q.method === "HEAD" ? undefined : '{"statusCode":"404","error":"not_found","message":"Object not found"}'); }
@@ -430,7 +432,7 @@ const COMANDOS = {
     regras: (r) => { Object.assign(regras, r); return regras; },
     saidas: () => saidas,
     consultas: () => { const c = consultas; consultas = []; return c; },
-    arquivo: ({ chave, tipo, base64 }) => { arquivos.set(chave, { tipo, corpo: Buffer.from(base64, "base64") }); return {}; },
+    arquivo: ({ chave, tipo, base64 }) => { arquivos.set(chave, { tipo, corpo: Buffer.from(base64, "base64"), em: agora() }); return {}; },
     arquivos: () => [...arquivos].map(([chave, a]) => ({ chave, tipo: a.tipo, tamanho: a.corpo.length })),
 };
 
@@ -454,8 +456,10 @@ const servidor = http.createServer((q, r) => {
                 if (depois) { const fim = r.end.bind(r); r.end = (...a) => setTimeout(() => fim(...a), ms); } else await new Promise((ok) => setTimeout(ok, ms));
             }
             if (via === "/openai/v1/responses") return await openai(r, corpo);
+            if (via.startsWith("/openai/v1/models/")) { r.statusCode = regras.recusar.includes("openai") ? 401 : 200; r.setHeader("content-type", "application/json"); return r.end("{}"); }
             if (via === "/openai/v1/embeddings") {
-                const { input } = JSON.parse(corpo);
+                // A busca da Jade manda um texto só; a do assistente, uma lista.
+                const cru = JSON.parse(corpo).input, input = Array.isArray(cru) ? cru : [cru];
                 ia.significados += input.length;
                 if (regras.quebrar.includes("embeddings")) return erro(r, 500, "IA", "falha pedida pelo teste");
                 r.setHeader("content-type", "application/json");
@@ -470,13 +474,14 @@ const servidor = http.createServer((q, r) => {
                 r.setHeader("content-type", "application/json");
                 if (rota === "me") return r.end('{"receiveCallbackSentByMe":true,"receivedAndDeliveryCallbackUrl":"teste"}');
                 if (rota === "profile-picture") return r.end('{"link":null}');
+                if (rota === "status") return r.end(JSON.stringify({ connected: !regras.recusar.includes("status"), error: "You are not connected." }));
                 saidas.push({ para, rota, metodo: q.method, corpo: json });
                 if (regras.recusar.includes(rota)) { r.statusCode = 400; return r.end('{"error":"recusado pelo teste"}'); }
                 return r.end(JSON.stringify({ messageId: `WPP${saidas.length}` }));
             }
             // O R2 e o Storage do Supabase guardam no mesmo lugar; muda o prefixo.
             if (via.startsWith("/midia/")) return arquivo(q, r, via.slice(7), corpo);
-            if (via.startsWith("/storage/v1/object/list/")) { const { prefix = "" } = JSON.parse(corpo); r.setHeader("content-type", "application/json"); return r.end(JSON.stringify([...arquivos.keys()].filter((k) => k.startsWith(`${via.slice(24)}/${prefix}`)).map((k) => ({ name: k.split("/").pop(), id: k, updated_at: agora(), created_at: agora(), metadata: {} })))); }
+            if (via.startsWith("/storage/v1/object/list/")) { const { prefix = "" } = JSON.parse(corpo); r.setHeader("content-type", "application/json"); return r.end(JSON.stringify([...arquivos.keys()].filter((k) => k.startsWith(`${via.slice(24)}/${prefix}`)).map((k) => ({ name: k.split("/").pop(), id: k, updated_at: arquivos.get(k).em, created_at: arquivos.get(k).em, metadata: {} })))); }
             if (via.startsWith("/storage/v1/object/")) return arquivo(q, r, via.slice(19).replace(/^(public|authenticated)\//, ""), corpo);
             r.statusCode = 404;
             r.end();

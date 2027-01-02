@@ -106,14 +106,16 @@ export function proximosPasseios(eventos: AgendamentoEvent[], leads: LeadDoQuadr
 export const emQuantosDias = (n: number) => (n <= 0 ? "hoje" : n === 1 ? "amanhã" : `em ${n} dias`);
 
 // ------------------------------------------------------------ follow-ups
-export type FollowupLigado = { telefone: string; nome: string; ultimoPasseio: string | null; followupDias: number; followupHora: string; followupEnviado: boolean };
+export type FollowupLigado = { telefone: string; nome: string; ultimoPasseio: string | null; followupDias: number; followupHora: string; followupEnviado: boolean; followupGeral?: boolean; followupPulado?: string };
 /** O que vai acontecer com cada um, pela mesma regra da ficha e do cron. `ordem`: o que sai antes vem primeiro. */
 export function resumoDoFollowup(f: FollowupLigado, agora: Date): { texto: string; ordem: string } {
     const hoje = diaEmSaoPaulo(agora), s = situacaoFollowup({ ...f, ultimoPasseio: f.ultimoPasseio ?? "", followupEnviadoEm: "" }, agora);
+    if (s.tipo === "desligado-geral") return { texto: "Não sai: a mensagem está desligada em Modelos", ordem: "3" };
     if (s.tipo === "sem-passeio") return { texto: "Sem data de passeio: não envia", ordem: "2" };
     const passeio = f.ultimoPasseio ? `Passeio em ${dataCurta(f.ultimoPasseio, hoje)}` : "Sem data de passeio";
     if (s.tipo === "enviado") return { texto: `${passeio}, já enviado`, ordem: "4" };
     if (s.tipo === "perdido") return { texto: `${passeio}, passou do prazo`, ordem: "3" };
+    if (s.tipo === "pulado") return { texto: `${passeio}, este envio foi pulado`, ordem: "3" };
     const hora = f.followupHora.slice(0, 5).replace(/^0/, "").replace(/:00$/, "h").replace(":", "h");
     return { texto: `${passeio}, envia ${s.dia <= hoje ? "na próxima rodada" : `em ${dataCurta(s.dia, s.dia)}`}, às ${hora}`, ordem: `1${s.dia}` };
 }

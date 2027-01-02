@@ -23,8 +23,9 @@ export const VOLTAR_PARA_A_FICHA = "Voltar para a ficha";
 export const VOLTAR_PARA_A_AGENDA = "Voltar para a agenda";
 export const VOLTAR_PARA_AS_TAREFAS = "Voltar para as tarefas";
 export const VOLTAR_PARA_OS_EMAILS = "Voltar para os e-mails";
+export const VOLTAR_PARA_OS_PASSEIOS = "Voltar para os passeios";
 /** Estas abrem por cima da tela e já a escureceram: dois véus deixariam tudo preto. */
-const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA, VOLTAR_PARA_AS_TAREFAS, VOLTAR_PARA_OS_EMAILS];
+const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA, VOLTAR_PARA_AS_TAREFAS, VOLTAR_PARA_OS_EMAILS, VOLTAR_PARA_OS_PASSEIOS];
 type Tela = {
     /** Lead que está na frente da pessoa. A pergunta sai sobre ele. */
     lead?: LeadDaPergunta | null;

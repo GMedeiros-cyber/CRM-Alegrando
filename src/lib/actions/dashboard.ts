@@ -2,6 +2,7 @@
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/auth";
+import { automaticasParaMostrar, regraDaFicha } from "@/lib/automaticas-dados";
 import { CANAL_ATIVO } from "@/lib/canal";
 import type { FollowupLigado, NumerosDoBanco } from "@/lib/painel";
 
@@ -48,14 +49,15 @@ export async function getNumeros(): Promise<{ ok: true; completo: boolean; numer
 export async function getFollowupsLigados(): Promise<{ ok: true; lista: FollowupLigado[] } | Falha> {
     await requireAuth();
     const { data, error } = await createServerSupabaseClient().from("Clientes _WhatsApp")
-        .select("telefone, nome, ultimo_passeio, followup_dias, followup_hora, followup_enviado")
+        .select("id, telefone, nome, ultimo_passeio, followup_dias, followup_hora, followup_enviado")
         .eq("canal", CANAL_ATIVO).eq("followup_ativo", true);
+    const situacao = await automaticasParaMostrar();
     if (error || !data) return falhou("follow-ups", error?.message);
     return {
         ok: true,
         lista: data.map((d) => ({
             telefone: String(d.telefone), nome: d.nome?.trim() || String(d.telefone), ultimoPasseio: d.ultimo_passeio || null,
-            followupDias: d.followup_dias ?? 45, followupHora: d.followup_hora || "09:00", followupEnviado: d.followup_enviado ?? false,
+            ...regraDaFicha(d, situacao), followupEnviado: d.followup_enviado ?? false,
         })),
     };
 }

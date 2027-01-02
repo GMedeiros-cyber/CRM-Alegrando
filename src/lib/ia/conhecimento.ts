@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { urlDaOpenAi } from "@/lib/openai";
 import { requireAuth } from "@/lib/auth";
+import { lerPasseio } from "@/lib/passeio";
 import { FICHAS } from "./fichas";
 import { banco, leitura, lido, mudanca, recusar, uuid } from "./tipos";
 
@@ -111,11 +112,11 @@ export const LEITURAS_DO_CONHECIMENTO = [
     }),
     leitura({
         nome: "ver_passeios",
-        descricao: "A lista de todos os passeios do catálogo, só com nome e categoria. Para o conteúdo de um, use consultar_conhecimento com o nome dele.",
+        descricao: "A lista de todos os passeios do catálogo: id, nome, tipo, o menor valor e o que falta na ficha. Para o conteúdo de um, use consultar_conhecimento com o nome dele.",
         esquema: z.object({}),
         ler: async () => {
-            const l = lido(await banco().from("documents").select("tipo_passeio, categoria").order("tipo_passeio", { ascending: true }), "os passeios") as { tipo_passeio: string | null; categoria: string | null }[];
-            return { total: l.length, passeios: l.map((p) => ({ nome: p.tipo_passeio, categoria: p.categoria })) };
+            const l = lido(await banco().from("documents").select("id, tipo_passeio, categoria, content").order("tipo_passeio", { ascending: true }), "os passeios") as { id: number; tipo_passeio: string | null; categoria: string | null; content: string | null }[];
+            return { total: l.length, passeios: l.map((p) => { const f = lerPasseio(p.content ?? ""); return { id: p.id, nome: p.tipo_passeio, tipo: p.categoria, ...(f.deReais !== null && { a_partir_de: f.deReais }), ...(f.falta && { falta: f.falta }) }; }) };
         },
     }),
     leitura({

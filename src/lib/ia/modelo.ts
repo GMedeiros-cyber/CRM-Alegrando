@@ -22,6 +22,7 @@ const MAXIMO_POR_FUNCAO = 110_000;
 const PASSOS: Record<string, string> = {
     ver_resumo: "Olhando o quadro", ver_numeros: "Olhando os números", ver_quadro: "Olhando os leads", ver_lead: "Lendo a ficha", ver_conversa: "Lendo as conversas", ver_encerrados: "Olhando os encerrados",
     ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", ver_dias_livres: "Procurando dias livres", ver_tarefas: "Olhando as tarefas", ver_roteiros: "Olhando os roteiros", rascunhar_resposta: "Escrevendo o texto", ver_emails: "Lendo os e-mails", ver_envios: "Olhando os envios", ver_quem_tem_email: "Contando os contatos", preparar_envio: "Escrevendo o e-mail",
+    ver_mensagens_automaticas: "Lendo as mensagens automáticas", ver_respostas_prontas: "Lendo as respostas prontas", ver_ficha_do_passeio: "Lendo a ficha do passeio", ver_conexoes: "Conferindo as conexões",
     consultar_conhecimento: "Consultando o que eu sei", ver_passeios: "Olhando o catálogo", ver_como_a_equipe_responde: "Vendo como a equipe responde",
 };
 

@@ -15,9 +15,9 @@
  */
 export const FOLLOWUP_TOLERANCIA_DIAS = 7;
 
-/** D+1, pedido de avaliação: só no dia exato — avaliação tardia não faz sentido. */
-export function enviaAvaliacao(diffDias: number): boolean {
-    return diffDias === 1;
+/** Pedido de avaliação: só no dia exato — avaliação tardia não faz sentido. O dia é o de Modelos; de fábrica, o seguinte ao passeio. */
+export function enviaAvaliacao(diffDias: number, dias = 1): boolean {
+    return diffDias === dias;
 }
 
 /**

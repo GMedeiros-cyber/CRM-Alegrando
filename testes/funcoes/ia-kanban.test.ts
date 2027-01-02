@@ -5,6 +5,7 @@ import { LEITURAS_DA_AGENDA } from "@/lib/ia/agenda-ler";
 import { MUDANCAS_DA_AGENDA } from "@/lib/ia/agenda-mudar";
 import { LEITURAS_DE_EMAILS } from "@/lib/ia/emails-ler";
 import { MUDANCAS_DE_EMAILS } from "@/lib/ia/emails-mudar";
+import { LEITURAS_DE_MODELOS, MUDANCAS_DE_MODELOS } from "@/lib/ia/modelos";
 import { LEITURAS_DE_TAREFAS } from "@/lib/ia/tarefas-ler";
 import { MUDANCAS_DE_TAREFAS } from "@/lib/ia/tarefas-mudar";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
@@ -208,7 +209,7 @@ test("editar_ficha muda só o que foi pedido e avisa o que troca", async () => {
 });
 test("configurar_followup e ligar_jade", async () => {
     const f1 = async () => { const l = await lead(0); return [l.followup_ativo, l.followup_dias, l.followup_hora]; };
-    const a = await ciclo("configurar_followup", { lead_id: LEAD(0), ativo: true, dias: 30, hora: "10:30" }, /30 dias depois do passeio, às 10:30/, f1, (f) => assert.deepEqual(f, [true, 30, "10:30"]));
+    const a = await ciclo("configurar_followup", { lead_id: LEAD(0), ativo: true, dias: 30, hora: "10:00" }, /30 dias depois do passeio, às 10:00/, f1, (f) => assert.deepEqual(f, [true, 30, "10:00"]));
     assert.ok(a.cuidado && /Sem data/.test(a.aviso!));
     const j = await ciclo("ligar_jade", { lead_id: LEAD(0), ligada: true }, /Ligar a Jade/, async () => (await lead(0)).ia_ativa, (f) => assert.equal(f, true));
     assert.ok(j.cuidado);
@@ -346,7 +347,7 @@ test("excluir contato e apagar conversa não existem para o assistente", () => {
 test("todas as funções têm teste, estão no mapa e no formato que o modelo recebe", () => {
     const mapa = fs.readFileSync("docs/ia-kanban.md", "utf8");
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !mapa.includes(`\`${n}\``)), [], "falta no docs/ia-kanban.md");
-    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...MUDANCAS_DE_TAREFAS, ...LEITURAS_DE_EMAILS, ...MUDANCAS_DE_EMAILS].map((f) => f.nome)); // têm o teste delas
+    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...MUDANCAS_DE_TAREFAS, ...LEITURAS_DE_EMAILS, ...MUDANCAS_DE_EMAILS, ...LEITURAS_DE_MODELOS, ...MUDANCAS_DE_MODELOS].map((f) => f.nome)); // têm o teste delas
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !usadas.has(n) && !outras.has(n)), []);
     for (const f of paraOModelo()) {
         assert.match(f.nome, /^[a-z_]{3,40}$/);

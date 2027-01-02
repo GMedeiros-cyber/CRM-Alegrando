@@ -1,6 +1,6 @@
 # Assistente: o que ele lê, o que ele muda e o que ele sabe
 
-O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, agenda, tarefas, e-mails e contratos. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
+O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, agenda, tarefas, e-mails, contratos, mensagens automáticas, respostas prontas e o catálogo de passeios. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
 
 ## Como funciona
 
@@ -31,7 +31,7 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 - **Voltar**: a seta no canto anda um passo de cada vez (texto aberto, O que eu sei, Histórico, conversa, ficha). A tela não fecha nada para ele abrir: só cobre, e ao sair a ficha está na mesma aba, com o texto pela metade. Tela nova que ele cobrir passa `volta` em `useTelaDoAssistente`. Lead citado que abre a ficha deixa nela uma seta de volta para o assistente.
 - Em Conversas ele já sabe qual lead está aberto. "Usar na conversa" escreve na caixa, depois do que já estava digitado, e não envia.
 
-## Ler (17)
+## Ler (21)
 
 | Função | O que traz | Opções |
 |---|---|---|
@@ -50,10 +50,14 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `ver_emails` | A caixa de e-mails: quem espera resposta, quem ainda não respondeu, programados e os que não chegaram, com outro endereço quando existe | grupo, escola, ou uma conversa inteira |
 | `ver_envios` | Envios em massa: quantos responderam, receberam, não receberam e ainda vão sair. Não existe dado de quem abriu | um envio, com os nomes |
 | `ver_quem_tem_email` | Quantos têm e-mail por público e etiqueta, quem saiu da lista e quem escreveu o e-mail no WhatsApp | |
+| `ver_mensagens_automaticas` | O que sai sozinho depois do passeio: texto, ligada ou não, dias, hora, o que há de errado e as próximas escolas da fila | uma das quatro |
+| `ver_respostas_prontas` | As respostas da barra, com o id | palavra |
+| `ver_ficha_do_passeio` | A ficha do catálogo, parte por parte, e o que falta | id ou nome |
+| `ver_conexoes` | Se WhatsApp, e-mails, Agenda, Drive, OpenAI e Jade estão funcionando, e o que fazer quando não | |
 | `preparar_envio` | Deixa um e-mail em massa pronto em Novo envio, com o texto e para quem vai. Não envia | público, etiquetas, leads, quem já passeou ou quem não respondeu a outro envio |
 | `rascunhar_resposta` | Mostra um texto para responder o cliente. Não envia: o botão leva para a caixa de Conversas | |
 
-## Mudar (33)
+## Mudar (42)
 
 "Grava em" é a tabela ou o serviço. "Desfaz" diz se existe volta com um clique.
 
@@ -88,6 +92,29 @@ Mandar em massa não existe para ele: `preparar_envio` abre a tela pronta e quem
 | `responder_email` | Responde a uma escola na mesma conversa, com o texto inteiro à vista | `email_sends`, n8n | não | sim |
 | `parar_envio` | Para o que ainda não saiu de um envio | `email_sends` | sim | |
 | `guardar_emails` | Põe na ficha o e-mail que o contato escreveu no WhatsApp. Confere o endereço com a mensagem | `Clientes _WhatsApp` | sim | |
+
+### Mensagens automáticas e respostas prontas
+
+Ficam em `crm_settings` (`automaticas`, `automaticas_puladas` e os textos). O cron lê as mesmas chaves: sem conseguir ler, não manda nada.
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `mudar_mensagem_automatica` | Troca o texto. Recusa campo que o envio não reconhece e texto sem o link que ele leva | `crm_settings` | sim | |
+| `configurar_automatica` | Liga, desliga, dias e hora para todas as escolas | `crm_settings` | sim | sim |
+| `pular_envio` | Uma escola da fila deixa de receber, só naquele passeio | `crm_settings` | sim | |
+| `criar_resposta_pronta` | Cria, com atalho | `respostas_rapidas` | sim | |
+| `mudar_resposta_pronta` | Texto, nome, atalho, esconder | `respostas_rapidas` | sim | |
+| `apagar_resposta_pronta` | Apaga | `respostas_rapidas` | sim | |
+
+### Catálogo de passeios
+
+O texto de cada ficha é o que a Jade e o assistente leem. Guardar refaz a busca das duas.
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `criar_passeio_no_catalogo` | Ficha nova, só com o que a pessoa disse | `documents` | sim | |
+| `mudar_passeio_do_catalogo` | Nome ou partes. O que não foi citado fica igual | `documents` | sim | |
+| `tirar_passeio_do_catalogo` | Apaga a ficha | `documents` | sim | sim |
 
 ### Etapas
 
@@ -145,7 +172,7 @@ Nada disso vai no prompt. Ele procura e lê só os trechos que a pergunta pede (
 | Função | O que faz | Grava em | Desfaz |
 |---|---|---|---|
 | `consultar_conhecimento` | Procura por palavra e por significado: catálogo, respostas rápidas, materiais, regras da equipe e método de vendas e marketing | | |
-| `ver_passeios` | Nome e categoria de todos os passeios | | |
+| `ver_passeios` | Nome, tipo, menor valor e o que falta na ficha de todos os passeios | | |
 | `ver_como_a_equipe_responde` | O que a equipe já respondeu a perguntas parecidas no WhatsApp, sem telefone nem e-mail | | |
 | `guardar_aprendizado` | Guarda uma regra que a pessoa ensinou, para a equipe toda | `ia_conhecimento` | sim |
 | `corrigir_aprendizado` | Troca o texto de uma regra | `ia_conhecimento` | sim |
@@ -171,6 +198,10 @@ A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiai
 - **Aprendido com a equipe**: regras que dá para ensinar, corrigir e esquecer.
 - Tudo ali vale para a equipe inteira.
 
+## Botões que escrevem
+
+Fora da conversa, alguns botões pedem um texto só (`uma-vez.ts`, `modelos-escrever.ts`, `emails-escrever.ts`): mudar uma mensagem automática, achar perguntas que voltam sempre (uma leitura por semana, sem contato de cliente, e só com três conversas de prova), ler o folheto de um parque e testar o que a IA responderia com uma ficha. Nenhum guarda nada sozinho.
+
 ## Fora, de propósito
 
 - **Excluir contato** e **apagar a conversa**: não têm volta. Continuam na ficha, pela pessoa.
@@ -179,7 +210,7 @@ A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiai
 
 ## Próximas seções
 
-O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Modelos e Configurações. As colunas do quadro de Tarefas também ficam com a pessoa.
+O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos). As colunas do quadro de Tarefas e o arquivo do modelo de contrato também ficam com a pessoa.
 
 ## O modelo
 

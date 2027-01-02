@@ -2,19 +2,23 @@ import { z } from "zod";
 import { modeloDoAssistente, urlDaOpenAi } from "@/lib/openai";
 import { Recusa } from "./tipos";
 
+/** Um PDF ou uma foto, como `data:` em base64. */
+export type Folheto = { nome: string; tipo: string; dados: string };
+const comoEntrada = (f: Folheto) => (f.tipo === "application/pdf" ? { type: "input_file", filename: f.nome, file_data: f.dados } : { type: "input_image", image_url: f.dados });
+
 /**
  * Uma pergunta, uma resposta, no formato pedido. Para os botões que escrevem um
  * texto na tela, sem conversa e sem funções: o modelo não alcança nada do CRM.
  *
  * O que veio de fora vai em `dados`, separado das instruções.
  */
-export async function pensar<E extends z.ZodObject>({ instrucoes, dados, esquema, maximo = 3000 }: { instrucoes: string; dados: unknown; esquema: E; maximo?: number }): Promise<z.infer<E>> {
+export async function pensar<E extends z.ZodObject>({ instrucoes, dados, esquema, maximo = 3000, folheto }: { instrucoes: string; dados: unknown; esquema: E; maximo?: number; folheto?: Folheto | null }): Promise<z.infer<E>> {
     const chave = process.env.OPENAI_API_KEY;
     if (!chave) throw new Recusa("Falta a chave da OpenAI no servidor.");
     const r = await fetch(urlDaOpenAi("responses"), {
         method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` }, signal: AbortSignal.timeout(50_000),
         body: JSON.stringify({
-            model: modeloDoAssistente(), store: false, max_output_tokens: maximo, reasoning: { effort: "low" }, instructions: instrucoes, input: [{ role: "user", content: JSON.stringify(dados) }],
+            model: modeloDoAssistente(), store: false, max_output_tokens: maximo, reasoning: { effort: "low" }, instructions: instrucoes, input: [{ role: "user", content: folheto ? [comoEntrada(folheto), { type: "input_text", text: JSON.stringify(dados) }] : JSON.stringify(dados) }],
             text: { format: { type: "json_schema", name: "resposta", strict: true, schema: z.toJSONSchema(esquema.strict()) } },
         }),
     });

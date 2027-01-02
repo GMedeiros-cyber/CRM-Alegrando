@@ -12,7 +12,8 @@ import { STATUS_CONTRATO, type StatusContrato } from "@/lib/contratos-status";
 import type { ClienteDetail } from "@/lib/actions/leads";
 import type { LeadLabel } from "@/lib/types/labels";
 import { definicaoDoLead } from "@/lib/lead-profiles";
-import { contratoEmDestaque, dataBr, dataCurta, linkCompleto, situacaoFollowup } from "@/lib/ficha";
+import { HORAS_DO_ENVIO } from "@/lib/automaticas";
+import { contratoEmDestaque, dataBr, dataCurta, FORM_VAZIO, linkCompleto, situacaoFollowup } from "@/lib/ficha";
 import { diaEmSaoPaulo, diasDesdeOPasseio } from "@/lib/hora-sao-paulo";
 import { formatarInteiroBR, formatarMoedaBR } from "@/lib/numero-br";
 import { telefoneLegivel } from "@/lib/texto-mensagem";
@@ -158,7 +159,9 @@ function Followup({ ficha, nome }: { ficha: Ficha; nome: string }) {
     const s = situacaoFollowup(form, agora);
     const desde = form.ultimoPasseio ? diasDesdeOPasseio(form.ultimoPasseio, agora) : null;
     const dias = Number(prazo?.dias);
-    const valido = Number.isInteger(dias) && dias >= 1 && dias <= 365 && !!prazo?.hora;
+    // 45 é o que o banco põe em todo lead novo, e ali quer dizer "sem prazo próprio".
+    const igualAoDeFabrica = dias === FORM_VAZIO.followupDias && form.followupGeralDias !== dias;
+    const valido = Number.isInteger(dias) && dias >= 1 && dias <= 365 && !!prazo?.hora && !igualAoDeFabrica;
 
     async function salvarPrazo(e: React.FormEvent) {
         e.preventDefault();
@@ -178,6 +181,8 @@ function Followup({ ficha, nome }: { ficha: Ficha; nome: string }) {
                 {!form.followupAtivo ? "Desligado: nada é enviado sozinho."
                     : s.tipo === "sem-passeio" ? "Falta a data: registre o passeio em “Passeios anteriores”, aqui embaixo."
                     : s.tipo === "enviado" ? <>Enviado em <b className={forte}>{quando(s.em)}</b>.</>
+                    : s.tipo === "desligado-geral" ? <>Não sai: a mensagem está desligada para todas as escolas, em <Link href="/modelos" className={cn(forte, "underline underline-offset-2")}>Modelos</Link>.</>
+                    : s.tipo === "pulado" ? <>Não sai: alguém pulou o envio deste passeio, em <Link href="/modelos" className={cn(forte, "underline underline-offset-2")}>Modelos</Link>.</>
                     : s.tipo === "perdido" ? <>O prazo passou em <b className={forte}>{dataBr(s.dia)}</b> e o envio automático não alcança mais. Envie agora ou mude o prazo.</>
                     : <>Envia em <b className={forte}>{dataCurta(s.dia, diaEmSaoPaulo(agora))}, às {form.followupHora}</b>, {form.followupDias} {form.followupDias === 1 ? "dia" : "dias"} após o passeio.{desde !== null && desde <= 0 && " No dia seguinte ao passeio vai o pedido de avaliação."}</>}
             </p>
@@ -190,10 +195,13 @@ function Followup({ ficha, nome }: { ficha: Ficha; nome: string }) {
                         </label>
                         <label className="min-w-0 flex-1 text-[12px] text-[#676057] dark:text-[#94a3b8]">
                             Horário
-                            <input type="time" value={prazo.hora} onChange={(e) => setPrazo({ ...prazo, hora: e.target.value })} className={cn(CAMPO_FICHA, "mt-1 h-10 bg-white font-semibold tabular-nums dark:bg-[#1e2536] dark:[color-scheme:dark]")} />
+                            <select value={prazo.hora} onChange={(e) => setPrazo({ ...prazo, hora: e.target.value })} className={cn(CAMPO_FICHA, "mt-1 h-10 bg-white font-semibold tabular-nums dark:bg-[#1e2536] dark:[color-scheme:dark]")}>
+                                {/* O CRM só manda nestas horas: outra ficaria esperando para sempre. */}
+                                {[...new Set([...HORAS_DO_ENVIO, prazo.hora])].sort().map((h) => <option key={h} value={h}>{h}</option>)}
+                            </select>
                         </label>
                     </div>
-                    {!valido && <p role="alert" className="mt-1.5 text-[12px] font-medium text-[#B3261E] dark:text-[#FFB4AB]">De 1 a 365 dias, com horário.</p>}
+                    {!valido && <p role="alert" className="mt-1.5 text-[12px] font-medium text-[#B3261E] dark:text-[#FFB4AB]">{igualAoDeFabrica ? `45 dias aqui quer dizer “sem prazo próprio”, e vale o geral de Modelos: ${form.followupGeralDias} dias.` : "De 1 a 365 dias."}</p>}
                     <div className="mt-2.5 flex flex-wrap gap-2">
                         <button type="button" onClick={() => setPrazo(null)} className={BOTAO}>Cancelar</button>
                         <button type="submit" disabled={!valido || salvando} className={BOTAO_FORTE}>{salvando && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Salvar prazo</button>
@@ -202,7 +210,7 @@ function Followup({ ficha, nome }: { ficha: Ficha; nome: string }) {
             ) : confirmando ? (
                 <Confirmar
                     sim="Enviar agora"
-                    pergunta={<>Mandar {desde !== null && desde <= 1 ? "o pedido de avaliação" : "o follow-up"} para <b>{nome}</b> no WhatsApp? Sai na hora.</>}
+                    pergunta={<>Mandar {desde !== null && desde <= form.avaliacaoDias ? "o pedido de avaliação" : "o follow-up"} para <b>{nome}</b> no WhatsApp? Sai na hora.</>}
                     onNao={() => setConfirmando(false)}
                     onSim={async () => { await ficha.enviarFollowup(); setConfirmando(false); }}
                 />

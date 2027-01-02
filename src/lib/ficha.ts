@@ -37,6 +37,13 @@ export type FormState = {
     followupAtivo: boolean;
     followupEnviado: boolean;
     followupEnviadoEm: string;
+    /** De Modelos › Automáticas: se a mensagem está ligada para todo mundo, e o prazo geral. */
+    followupGeral: boolean;
+    followupGeralDias: number;
+    /** Data do passeio cujo envio alguém pulou. */
+    followupPulado: string;
+    /** Até quantos dias depois do passeio o envio manual é o pedido de avaliação. */
+    avaliacaoDias: number;
     posPasseioEnviado: boolean;
     posPasseioEnviadoEm: string;
 };
@@ -46,7 +53,7 @@ export const FORM_VAZIO: FormState = {
     instituicaoEmail: "", diretoraNome: "", diretoraNumero: "", diretoraEmail: "", diretoraCpf: "",
     coordenadoraNome: "", coordenadoraNumero: "", coordenadoraEmail: "", coordenadoraCpf: "",
     kanbanColumnId: "", ultimoPasseio: "", followupDias: 45, followupHora: "09:00", followupAtivo: false,
-    followupEnviado: false, followupEnviadoEm: "", posPasseioEnviado: false, posPasseioEnviadoEm: "",
+    followupEnviado: false, followupEnviadoEm: "", followupGeral: true, followupGeralDias: 45, followupPulado: "", avaliacaoDias: 1, posPasseioEnviado: false, posPasseioEnviadoEm: "",
 };
 
 /** Campos que a pessoa edita. O resto (enviado, último passeio) quem muda é o servidor. */
@@ -122,18 +129,23 @@ export type SituacaoFollowup =
     | { tipo: "sem-passeio" }
     | { tipo: "enviado"; em: string }
     | { tipo: "programado"; dia: string }
+    /** Não sai: desligado para todo mundo, ou só este envio foi pulado. Os dois em Modelos. */
+    | { tipo: "desligado-geral" }
+    | { tipo: "pulado" }
     /** Passou da tolerância: o envio automático não alcança mais (lib/followup-regra.ts). */
     | { tipo: "perdido"; dia: string };
 
 /** O que o envio automático vai fazer com este lead, pela mesma regra do cron. */
-export function situacaoFollowup(f: Pick<FormState, "ultimoPasseio" | "followupDias" | "followupEnviado" | "followupEnviadoEm">, agora: Date): SituacaoFollowup {
+export function situacaoFollowup(f: Pick<FormState, "ultimoPasseio" | "followupDias" | "followupEnviado" | "followupEnviadoEm"> & Partial<Pick<FormState, "followupGeral" | "followupPulado">>, agora: Date): SituacaoFollowup {
     if (f.followupEnviado) return { tipo: "enviado", em: f.followupEnviadoEm };
+    if (f.followupGeral === false) return { tipo: "desligado-geral" };
     if (!f.ultimoPasseio) return { tipo: "sem-passeio" };
     const mais = (dias: number) => {
         const d = new Date(`${f.ultimoPasseio}T12:00:00Z`);
         d.setUTCDate(d.getUTCDate() + dias);
         return d.toISOString().slice(0, 10);
     };
+    if (f.followupPulado && f.followupPulado === f.ultimoPasseio.slice(0, 10)) return { tipo: "pulado" };
     const dia = mais(f.followupDias);
     return { tipo: diaEmSaoPaulo(agora) > mais(f.followupDias + FOLLOWUP_TOLERANCIA_DIAS) ? "perdido" : "programado", dia };
 }

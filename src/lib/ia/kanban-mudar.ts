@@ -3,6 +3,8 @@ import { createContrato, deleteContrato, updateContrato, type CamposContrato } f
 import { apagarEtapa, definirAtendente, moverLead, reordenarEtapas, salvarEtapa, tirarDoFunil } from "@/lib/actions/kanban";
 import { assignLabel, createLabel, deleteLabel, removeLabel, updateLabel } from "@/lib/actions/labels";
 import { addPasseioHistorico, deletePasseioHistorico, previaFollowup, previaPosPasseio, sendManualFollowup, sendPosPasseio, toggleIaAtiva, updateCliente } from "@/lib/actions/leads";
+import { HORAS_DO_ENVIO, prazoDoLead } from "@/lib/automaticas";
+import { automaticasParaMostrar } from "@/lib/automaticas-dados";
 import { CANAL_ATIVO } from "@/lib/canal";
 import { STATUS_CONTRATO } from "@/lib/contratos-status";
 import { diaEmSaoPaulo } from "@/lib/hora-sao-paulo";
@@ -234,17 +236,26 @@ export const MUDANCAS_DO_KANBAN = [
     mudanca({
         nome: "configurar_followup",
         descricao: "Liga, desliga ou muda o follow-up automático do lead: mensagem de WhatsApp que sai sozinha tantos dias depois do último passeio.",
-        esquema: z.object({ lead_id: leadId, ativo: z.boolean(), dias: z.number().int().min(1).max(365).optional(), hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional() }),
+        esquema: z.object({ lead_id: leadId, ativo: z.boolean(), dias: z.number().int().min(1).max(365).optional(), hora: z.enum(HORAS_DO_ENVIO).optional() }),
         cuidado: true,
-        ver: async (a) => { const l = await acharLead(a.lead_id); return { alvo: l.apelido, estado: { ativo: l.followup_ativo ?? false, dias: l.followup_dias ?? 45, hora: l.followup_hora || "09:00", ultimo_passeio: l.ultimo_passeio } }; },
+        // `gravado` é o que está na linha, para desfazer; `dias` e `hora`, o que vale contando com o prazo geral.
+        ver: async (a) => {
+            const l = await acharLead(a.lead_id), { regras } = await automaticasParaMostrar(), p = prazoDoLead(l, regras);
+            // O "já enviado" volta junto: sem ele, desfazer faria o cliente receber de novo.
+            const gravado = lido(await banco().from("Clientes _WhatsApp").select("followup_ativo, followup_dias, followup_hora, followup_enviado, followup_enviado_em").eq("id", l.id).single(), "o follow-up") as Record<string, string | number | boolean | null>;
+            return { alvo: l.apelido, estado: { ativo: l.followup_ativo ?? false, dias: p.dias, hora: p.hora, ultimo_passeio: l.ultimo_passeio, geral: regras.followup.ligada, gravado } };
+        },
         propor: (a, v) => {
             const e = v.estado, dias = a.dias ?? e.dias, hora = a.hora ?? e.hora;
             if (e.ativo === a.ativo && e.dias === dias && e.hora === hora) return recusar("O follow-up já está assim.");
             if (!a.ativo) return { resumo: "Desligar o follow-up automático" };
-            return { resumo: `Follow-up automático ${dias} dias depois do passeio, às ${hora}`, aviso: e.ultimo_passeio ? "A mensagem sai sozinha para o cliente no dia." : "Sem data do último passeio, a mensagem não sai." };
+            return { resumo: `Follow-up automático ${dias} dias depois do passeio, às ${hora}`, aviso: !e.geral ? "A mensagem está desligada para todas as escolas em Modelos: enquanto estiver, não sai." : e.ultimo_passeio ? "A mensagem sai sozinha para o cliente no dia." : "Sem data do último passeio, a mensagem não sai." };
         },
         fazer: async (a) => { const l = await acharLead(a.lead_id); await updateCliente(l.telefone, { followupAtivo: a.ativo, ...(a.dias ? { followupDias: a.dias } : {}), ...(a.hora ? { followupHora: a.hora } : {}) }, CANAL_ATIVO); },
-        desfazer: async (a, antes) => { const l = await acharLead(a.lead_id); await updateCliente(l.telefone, { followupAtivo: antes.ativo, followupDias: antes.dias, followupHora: antes.hora }, CANAL_ATIVO); },
+        desfazer: async (a, antes) => {
+            const { error } = await banco().from("Clientes _WhatsApp").update(antes.gravado).eq("id", a.lead_id);
+            if (error) { console.error("[ia] desfazer follow-up:", error.message); recusar("O follow-up não voltou ao que era."); }
+        },
     }),
     mudanca({
         nome: "ligar_jade",

@@ -140,7 +140,7 @@ export const LEITURAS_DO_KANBAN = [
                 contratos: contratos.contratos.map((k) => ({ ...k, leadId: undefined, link_do_word: `/api/contratos/${k.id}/docx` })),
                 na_agenda: eventos ? eventos.filter((e) => e.ate >= diaEmSaoPaulo(new Date())).map((e) => ({ id: e.id, tipo: e.tipo, titulo: e.titulo, dia: e.dia, horario: horario(e), alunos: e.alunos })) : "a agenda do Google não respondeu agora",
                 passeios_feitos: lido(passeios, "os passeios"),
-                followup: { ativo: c.followupAtivo, dias: c.followupDias, hora: c.followupHora, ja_enviado: c.followupEnviado, ultimo_passeio: c.ultimoPasseio },
+                followup: { ativo: c.followupAtivo, dias: c.followupDias, hora: c.followupHora, ...(c.followupGeral ? {} : { desligado_para_todas: true }), ...(c.followupPulado && c.followupPulado === c.ultimoPasseio ? { este_envio_foi_pulado: true } : {}), ja_enviado: c.followupEnviado, ultimo_passeio: c.ultimoPasseio },
                 pos_passeio_enviado: c.posPasseioEnviado,
             };
         },

@@ -5,7 +5,8 @@ import { requireAuth } from "@/lib/auth";
 import { z } from "zod";
 import { lerSetting } from "@/lib/settings-leitura";
 import { listLeadsWithUnreadEmail } from "@/lib/actions/emails";
-import { applyPlaceholders, mensagemPosPasseio } from "@/lib/settings_helper";
+import { horaEscolhida, textoDasFotos, textoParaEscola } from "@/lib/automaticas";
+import { automaticasParaMostrar, regraDaFicha } from "@/lib/automaticas-dados";
 import { diasDesdeOPasseio } from "@/lib/hora-sao-paulo";
 import { canalDaConsulta } from "@/lib/canal";
 import type { LabelColor, LeadLabel } from "@/lib/types/labels";
@@ -171,8 +172,13 @@ export type ClienteDetail = {
     lastSeenAt: Date | null;
     createdAt: Date | null;
     ultimoPasseio: string | null;
+    /** O prazo que vale: o da ficha ou, sem um próprio, o geral de Modelos. */
     followupDias: number;
     followupHora: string;
+    followupGeral: boolean;
+    followupGeralDias: number;
+    followupPulado: string;
+    avaliacaoDias: number;
     followupAtivo: boolean;
     followupEnviado: boolean;
     followupEnviadoEm: string | null;
@@ -741,10 +747,10 @@ export async function getClienteByTelefone(
     if (error || !data) return null;
 
     // Labels: usa o id do cliente como FK em lead_labels
-    const { data: labelsRows } = await supabase
-        .from("lead_labels")
-        .select("labels:label_id(id, name, color)")
-        .eq("lead_id", data.id);
+    const [{ data: labelsRows }, regras] = await Promise.all([
+        supabase.from("lead_labels").select("labels:label_id(id, name, color)").eq("lead_id", data.id),
+        automaticasParaMostrar(),
+    ]);
 
     const labels: LeadLabel[] = (labelsRows || [])
         .map((r) => {
@@ -775,8 +781,7 @@ export async function getClienteByTelefone(
         lastSeenAt: data.last_seen_at ? new Date(data.last_seen_at) : null,
         createdAt: data.created_at ? new Date(data.created_at) : null,
         ultimoPasseio: data.ultimo_passeio || null,
-        followupDias: data.followup_dias ?? 45,
-        followupHora: data.followup_hora || "09:00",
+        ...regraDaFicha(data, regras),
         followupAtivo: data.followup_ativo ?? false,
         followupEnviado: data.followup_enviado ?? false,
         followupEnviadoEm: data.followup_enviado_em || null,
@@ -890,7 +895,7 @@ export async function updateCliente(
     if (parsed.kanbanPosition !== undefined) updateData.kanban_position = parsed.kanbanPosition;
     if (parsed.ultimoPasseio !== undefined) updateData.ultimo_passeio = parsed.ultimoPasseio;
     if (parsed.followupDias !== undefined) updateData.followup_dias = parsed.followupDias;
-    if (parsed.followupHora !== undefined) updateData.followup_hora = parsed.followupHora;
+    if (parsed.followupHora !== undefined) updateData.followup_hora = horaEscolhida(parsed.followupHora);
     if (parsed.followupAtivo !== undefined) {
         updateData.followup_ativo = parsed.followupAtivo;
         // ao desativar follow-up, reseta o flag e o timestamp de enviado
@@ -960,10 +965,10 @@ export async function previaFollowup(telefone: string): Promise<{ ok: true; tipo
 
     // Dia de hoje em São Paulo: com setHours no fuso do processo, na Vercel
     // (UTC) um clique depois das 21h de Brasília já contava o dia seguinte.
-    const tipo = diasDesdeOPasseio(lead.ultimo_passeio, new Date()) <= 1 ? "avaliacao" : "followup";
+    const { regras } = await automaticasParaMostrar(), tipo = diasDesdeOPasseio(lead.ultimo_passeio, new Date()) <= regras.avaliacao.dias ? "avaliacao" : "followup";
     const template = await lerSetting(tipo === "avaliacao" ? "avaliacao_mensagem" : "followup_mensagem");
     const link_google = process.env.GOOGLE_REVIEW_LINK || "https://g.page/alegrando";
-    return { ok: true, tipo, telefone: String(lead.telefone), mensagem: applyPlaceholders(template, { nome: lead.nome || "Olá", link_google }) };
+    return { ok: true, tipo, telefone: String(lead.telefone), mensagem: textoParaEscola(template, lead.nome, link_google) };
 }
 
 /**
@@ -1149,7 +1154,7 @@ export async function previaPosPasseio(telefone: string, link: string): Promise<
 
     if (error || !lead) return { ok: false, error: "Cliente não encontrado" };
     // lerSetting nunca devolve null: cai no default de settings_helper.
-    const mensagem = mensagemPosPasseio(await lerSetting("pos_passeio_mensagem"), lead.nome ?? "", link);
+    const mensagem = textoDasFotos(await lerSetting("pos_passeio_mensagem"), lead.nome ?? "", link);
     if (mensagem === null) return { ok: false, error: "Lead sem nome: preencha o nome antes de enviar o pós-passeio." };
     return { ok: true, telefone: String(lead.telefone), mensagem };
 }

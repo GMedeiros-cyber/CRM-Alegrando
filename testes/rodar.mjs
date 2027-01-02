@@ -112,7 +112,7 @@ async function funcoes() {
     const env = ambiente(banco, 0);
     const b = spawn(process.execPath, ["testes/banco-falso.mjs"], { env, stdio: "ignore", detached: process.platform !== "win32" });
     filhos.push(b);
-    if (await esperar(`http://127.0.0.1:${banco}/_teste/regras`, 20, () => b.exitCode === null)) await etapa("Funções do assistente", [bin("tsx", "tsx"), "--tsconfig", "testes/funcoes/tsconfig.json", "--test", "--test-concurrency=1", "--test-reporter=spec", ...["ia-kanban", "tarefas", "ia-agenda", "ia-tarefas", "emails", "ia-emails", "google-local", "ia-conhecimento", "conhecimento-sql", "dashboard-sql", "tarefas-sql", "emails-sql"].map((t) => `testes/funcoes/${t}.test.ts`)], env);
+    if (await esperar(`http://127.0.0.1:${banco}/_teste/regras`, 20, () => b.exitCode === null)) await etapa("Funções do assistente", [bin("tsx", "tsx"), "--tsconfig", "testes/funcoes/tsconfig.json", "--test", "--test-concurrency=1", "--test-reporter=spec", ...["ia-kanban", "tarefas", "ia-agenda", "ia-tarefas", "emails", "ia-emails", "modelos", "ia-modelos", "google-local", "ia-conhecimento", "conhecimento-sql", "dashboard-sql", "tarefas-sql", "emails-sql"].map((t) => `testes/funcoes/${t}.test.ts`)], env);
     else resultado.push({ nome: "Funções do assistente", ok: false, tempo: 0 });
     parar();
 }

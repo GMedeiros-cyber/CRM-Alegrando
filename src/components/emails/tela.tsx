@@ -102,21 +102,23 @@ export function Emails() {
     const chegou = useRef(false);
     useEffect(() => {
         if (chegou.current || !caixa) return;
-        const novo = pedido.get("novo"), para = pedido.get("para"), lead = pedido.get("lead"), envio = pedido.get("envio");
+        const novo = pedido.get("novo"), para = pedido.get("para"), lead = pedido.get("lead"), envio = pedido.get("envio"), modelo = pedido.get("modelo");
         // O lembrete que a IA preparou precisa saber quem ainda não respondeu.
         if ((novo === "ia" || envio) && !envios && !erro.envios) return;
+        if (modelo && modelo !== "novo" && !modelos && !erro.modelos) return;
         chegou.current = true;
-        if (!novo && !para && !lead && !envio) return;
+        if (!novo && !para && !lead && !envio && !modelo) return;
         router.replace("/emails", { scroll: false });
         requestAnimationFrame(() => {
             const pronto = novo === "ia" ? pegarEnvioDaIa() : null;
             if (pronto) daMaoDaIa(pronto);
+            else if (modelo) { const m = modelos?.find((x) => x.id === modelo); if (m || modelo === "novo") escreverEnvio(m ? { conteudo: m.conteudo, modeloId: m.id } : {}); else errado("Este modelo não existe mais."); }
             else if (para) escreverEnvio({ para: { ...SEM_NINGUEM, leads: [para] } });
             else if (novo) escreverEnvio(null);
             else if (envio && envios?.envios.some((e) => e.id === envio)) { setVista("envios"); setLado({ tipo: "envio", id: envio }); }
             else if (lead) { const c = caixa.conversas.find((x) => x.leadId === lead); if (c) setEscolhida(c.id); else errado("Este contato não tem e-mail na caixa."); }
         });
-    }, [caixa, envios, erro.envios, pedido, router, daMaoDaIa, escreverEnvio, errado]);
+    }, [caixa, envios, modelos, erro.envios, erro.modelos, pedido, router, daMaoDaIa, escreverEnvio, errado]);
     async function abrirCitado(leadId: string) {
         const c = conversas.find((x) => x.leadId === leadId);
         if (c) { if (!larga) fecharIa(false); setVista("caixa"); setFiltro(null); setEscolhida(c.id); return; }

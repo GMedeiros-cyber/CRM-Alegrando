@@ -63,8 +63,8 @@ test("banco fora do ar não vira 'não sei'", async () => {
     await mundo.regras({ quebrar: ["ia_buscar_conhecimento"] });
     await recusa("consultar_conhecimento", { pergunta: "fazendinha" }, /Não deu para ler/);
 });
-test("lista de passeios vem só com nome e categoria", async () => {
-    assert.deepEqual(await ler("ver_passeios"), { total: 2, passeios: [{ nome: "Fazendinha", categoria: "day_camps_e_fazendinhas" }, { nome: "Paranapiacaba", categoria: "estudos_do_meio" }] });
+test("lista de passeios vem sem o texto, e diz o que falta em cada um", async () => {
+    assert.deepEqual(await ler("ver_passeios"), { total: 2, passeios: [{ id: 1, nome: "Fazendinha", tipo: "day_camps_e_fazendinhas", falta: "Falta o valor" }, { id: 2, nome: "Paranapiacaba", tipo: "estudos_do_meio", falta: "Falta o valor" }] });
 });
 test("exemplos da equipe vêm sem telefone nem e-mail de outro cliente", async () => {
     const por = (sender_type: string, content: string, s: number) => mundo.inserir("messages", { telefone: "5511900000001", canal: "alegrando", sender_type, content, created_at: new Date(Date.now() + s * 1000).toISOString() });

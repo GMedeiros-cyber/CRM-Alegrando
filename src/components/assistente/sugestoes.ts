@@ -12,8 +12,8 @@ export const SUGESTOES: Record<Secao, Sugestao[]> = {
     agenda: [s("O que falta para os próximos passeios?", "O que falta nos passeios?"), s("Que dias estão livres neste mês?"), s("Quais passeios são nesta semana?", "Passeios desta semana")],
     tarefas: [s("Por onde eu começo hoje?"), s("Quais escolas estão sem o termo de agendamento?", "Quais escolas estão sem o termo?"), s("Quais tarefas são minhas nesta semana?", "O que é meu nesta semana?"), s("Quais tarefas estão sem ninguém?", "Tarefas sem ninguém")],
     emails: [s("Quem espera resposta por e-mail?"), s("Quem não respondeu o último envio?"), s("Escreva um convite para as escolas particulares", "Escrever um convite"), s("Quantas escolas têm e-mail na ficha?", "Quantas escolas têm e-mail?")],
-    modelos: [s("Escrever uma resposta pronta sobre segurança", "Resposta sobre segurança"), s("Como a equipe costuma responder sobre valores?", "Como respondemos sobre valores?")],
-    configuracoes: [s("O que você sabe da Alegrando?"), s("Quais passeios temos para educação infantil?", "Passeios para educação infantil")],
+    modelos: [s("Quem recebe mensagem automática nos próximos dias?", "Quem recebe nos próximos dias?"), s("Escreva uma resposta pronta sobre segurança", "Resposta sobre segurança"), s("Deixe a mensagem de voltar a falar mais curta", "Encurtar uma mensagem"), s("Como a equipe costuma responder sobre valores?", "Como respondemos sobre valores?")],
+    configuracoes: [s("Quais passeios estão com a ficha incompleta?", "Passeios incompletos"), s("Está tudo conectado?"), s("O que você sabe da Alegrando?"), s("Quais passeios temos para educação infantil?", "Passeios para educação infantil")],
 };
 /** Com um lead à frente, as perguntas são sobre ele. */
 export const DO_LEAD: Sugestao[] = [s("Escrever uma resposta"), s("O que falta para fechar?"), s("Resumir este lead"), s("Por que esfriou?")];
