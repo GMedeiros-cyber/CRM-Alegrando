@@ -65,7 +65,9 @@ export function dados() {
             { id: uuid("f", 3), atalho: "/recesso", titulo: "Aviso de recesso", conteudo: "Estamos em recesso.", ordem: 3, ativo: false },
         ].map((r) => ({ ...r, created_at: iso(DIA), updated_at: iso(DIA) })),
         contratos: [{ id: uuid("9", 1), lead_id: lead9, data_passeio: "2027-03-13", destino: "Parque Vale Verde", qtd_alunos: 82, qtd_professores: 6, valor_por_aluno: 118, valor_total: 9676, forma_pagamento: "Pix", observacoes: null, status: "rascunho", created_at: iso(DIA), updated_at: iso(DIA) }],
-        email_sends: [], email_replies: [], passeios_historico: [], lead_tasks: [], documents: [
+        email_sends: [], email_replies: [], email_envios: [], email_saidas: [],
+        email_modelos: [["Convite para passeio", "Que tal levar a turma ao Zoológico?", "zoo"], ["Volta às aulas", "Vamos planejar os passeios do semestre?", "onibus"]].map(([nome, assunto, imagem], i) => ({ id: uuid("e", i + 1), nome, assunto, texto: "Oi, {escola}, tudo bem?\n\nSeparei uma ideia para a turma de vocês.", fim: "É só responder este e-mail.\n\nUm abraço,\nEquipe Alegrando", bloco: { titulo: "Zoológico de São Paulo", itens: ["Mais de 230 espécies", "Um monitor por ônibus"], imagem, botao: null }, tirado_em: null, created_at: iso(DIA + i), updated_at: iso(DIA) })),
+        passeios_historico: [], lead_tasks: [], documents: [
             { id: 1, tipo_passeio: "Fazendinha", categoria: "day_camps_e_fazendinhas", content: "# Fazendinha\n\nOrdenha, horta e animais para a educação infantil. Mínimo de 35 pagantes.", metadata: null, embedding: null },
             { id: 2, tipo_passeio: "Paranapiacaba", categoria: "estudos_do_meio", content: "# Paranapiacaba\n\nTrilha, museu e história da ferrovia.", metadata: null, embedding: null },
         ], crm_settings: [], google_agenda: [], webhook_events: [], zapi_eventos_descartados: [], ia_acoes: [], ia_materiais: [], ia_conhecimento: [], ia_conversas: [], ia_mensagens: [],

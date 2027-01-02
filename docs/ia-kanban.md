@@ -1,6 +1,6 @@
 # Assistente: o que ele lê, o que ele muda e o que ele sabe
 
-O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, agenda, tarefas e contratos. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
+O assistente abre em todas as telas. As funções de ler e mudar alcançam leads, quadro, ficha, agenda, tarefas, e-mails e contratos. O conhecimento vale para o CRM inteiro. Código em `src/lib/ia`.
 
 ## Como funciona
 
@@ -31,7 +31,7 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 - **Voltar**: a seta no canto anda um passo de cada vez (texto aberto, O que eu sei, Histórico, conversa, ficha). A tela não fecha nada para ele abrir: só cobre, e ao sair a ficha está na mesma aba, com o texto pela metade. Tela nova que ele cobrir passa `volta` em `useTelaDoAssistente`. Lead citado que abre a ficha deixa nela uma seta de volta para o assistente.
 - Em Conversas ele já sabe qual lead está aberto. "Usar na conversa" escreve na caixa, depois do que já estava digitado, e não envia.
 
-## Ler (13)
+## Ler (17)
 
 | Função | O que traz | Opções |
 |---|---|---|
@@ -47,9 +47,13 @@ Código em `src/components/assistente`. O painel é um só e mora em `src/app/(a
 | `ver_dias_livres` | Dias de aula sem passeio e sem feriado. Na Agenda, ficam marcados no calendário | período de até 3 meses |
 | `ver_tarefas` | Tarefas de escola e da equipe, das atrasadas às sem dia, com quem faz e o passeio. Traz a equipe | atrasadas, até hoje, até o fim da semana, sem dia, feitas; pessoa ou ninguém; escola; palavra |
 | `ver_roteiros` | O roteiro de cada passeio: o que foi feito, o que atrasou e até quando vai cada passo. Em Tarefas, a coluna do passo pedido fica marcada | passo, escola |
+| `ver_emails` | A caixa de e-mails: quem espera resposta, quem ainda não respondeu, programados e os que não chegaram, com outro endereço quando existe | grupo, escola, ou uma conversa inteira |
+| `ver_envios` | Envios em massa: quantos responderam, receberam, não receberam e ainda vão sair. Não existe dado de quem abriu | um envio, com os nomes |
+| `ver_quem_tem_email` | Quantos têm e-mail por público e etiqueta, quem saiu da lista e quem escreveu o e-mail no WhatsApp | |
+| `preparar_envio` | Deixa um e-mail em massa pronto em Novo envio, com o texto e para quem vai. Não envia | público, etiquetas, leads, quem já passeou ou quem não respondeu a outro envio |
 | `rascunhar_resposta` | Mostra um texto para responder o cliente. Não envia: o botão leva para a caixa de Conversas | |
 
-## Mudar (30)
+## Mudar (33)
 
 "Grava em" é a tabela ou o serviço. "Desfaz" diz se existe volta com um clique.
 
@@ -74,6 +78,16 @@ As de escola ficam em `lead_tasks`; as da equipe, em `task_cards`. As funções 
 | `apagar_tarefa` | Apaga. Passo do roteiro fica dispensado naquele passeio | `lead_tasks` ou `task_cards`, `roteiro_dispensas` | sim | |
 | `mudar_roteiro` | Cria um passo ou muda nome, dias e pessoas para todas as escolas | `roteiro_passos`, `lead_tasks` | sim | |
 | `tirar_do_roteiro` | Tira um passo de todas as escolas, com as tarefas abertas dele | `roteiro_passos`, `lead_tasks` | sim | |
+
+### E-mails
+
+Mandar em massa não existe para ele: `preparar_envio` abre a tela pronta e quem manda é a pessoa.
+
+| Função | O que faz | Grava em | Desfaz | Cuidado |
+|---|---|---|---|---|
+| `responder_email` | Responde a uma escola na mesma conversa, com o texto inteiro à vista | `email_sends`, n8n | não | sim |
+| `parar_envio` | Para o que ainda não saiu de um envio | `email_sends` | sim | |
+| `guardar_emails` | Põe na ficha o e-mail que o contato escreveu no WhatsApp. Confere o endereço com a mensagem | `Clientes _WhatsApp` | sim | |
 
 ### Etapas
 
@@ -160,11 +174,12 @@ A tela mostra de onde vem o conhecimento e deixa a equipe cuidar dele (`materiai
 ## Fora, de propósito
 
 - **Excluir contato** e **apagar a conversa**: não têm volta. Continuam na ficha, pela pessoa.
+- **Mandar e-mail para várias escolas**: ele prepara, a pessoa manda.
 - **SQL livre**: o assistente não escreve direto em tabela nenhuma. Cada tabela é alcançada pelas funções acima, que conferem os dados e deixam registro.
 
 ## Próximas seções
 
-O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), E-mails, Modelos e Configurações. As colunas do quadro de Tarefas também ficam com a pessoa.
+O assistente já abre em todas, mas por enquanto só muda o que está na lista acima. As funções de cada tela entram do mesmo jeito, com um arquivo em `src/lib/ia`: Conversas (enviar mensagem, anexos), Modelos e Configurações. As colunas do quadro de Tarefas também ficam com a pessoa.
 
 ## O modelo
 
@@ -176,6 +191,6 @@ O assistente já abre em todas, mas por enquanto só muda o que está na lista a
 
 ## Para publicar
 
-1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql`, `20261231170000_ia_conhecimento.sql`, `20261231200000_dashboard_numeros.sql` e `20261231220000_tarefas_e_roteiro.sql` (no banco de teste já estão).
+1. Aplicar na produção as migrations `20261231150000_ia_acoes.sql`, `20261231170000_ia_conhecimento.sql`, `20261231200000_dashboard_numeros.sql`, `20261231220000_tarefas_e_roteiro.sql` e `20270102150000_emails_envios_e_modelos.sql` (no banco de teste já estão).
 2. Guardar o material "Como a Alegrando atende" em **O que eu sei** (no banco de teste já está).
 3. Conferir a `OPENAI_API_KEY` na Vercel e o saldo da conta.

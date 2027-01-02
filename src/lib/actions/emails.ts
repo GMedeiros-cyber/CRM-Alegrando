@@ -4,39 +4,18 @@ import { google } from "googleapis";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/auth";
 import { fetchWithTimeout } from "@/lib/fetch-utils";
-import {
-    extractEmails,
-    extrairLinksDoCorpo,
-    htmlParaTexto,
-    pickEmails,
-    plainTextToHtml,
-    removerTitulosDeChip,
-} from "@/lib/email/format";
-import { cleanEditorHtml, isEditorEmpty, wrapEmailHtml } from "@/lib/email/editor";
+import { extractEmails, pickEmails } from "@/lib/email/format";
+import { lerEnviosComRespostas, montarConversas } from "@/lib/email/conversas";
+import { conferirAnexos, dispatchEmails, entregarAoN8n, prepararCorpo } from "@/lib/email/despacho";
 import { presignedPutUrl, r2PublicUrl } from "@/lib/whatsapp/r2-client";
-import { anexoPendenteVencido, MAX_TOTAL_BYTES } from "@/lib/email/attachments";
+import { MAX_TOTAL_BYTES } from "@/lib/email/attachments";
 import type {
     EmailAttachment,
     EmailConversation,
     EmailFieldKey,
-    EmailReplyRecord,
-    EmailSendStatus,
-    EmailThreadMessage,
     LeadEmailRow,
-    LinkDoCorpo,
     SendEmailResult,
 } from "@/lib/types/email";
-
-/**
- * O webhook do n8n responde ASSIM QUE RECEBE o lote (responseMode
- * onReceived) — o envio em si continua em segundo plano, atualizando o status
- * de cada linha no Supabase. Então este timeout cobre só a entrega do payload,
- * e um estouro aqui é rede ruim, não lote grande.
- *
- * Antes o n8n respondia no fim do loop, com 2s de espera por e-mail: um envio
- * único levava ~2,8s. Medido depois da mudança: ~80ms.
- */
-const N8N_TIMEOUT_MS = 30_000;
 
 /** PostgREST manda o `in()` na URL — lotes grandes precisam ser fatiados. */
 const IN_CHUNK_SIZE = 200;
@@ -135,80 +114,7 @@ export async function listLeadsByLabels(labelIds: string[]): Promise<LeadEmailRo
     return rows;
 }
 
-const REPLY_COLUMNS_COMPLETO =
-    "id, from_email, from_name, subject, snippet, body_text, body_text_full, body_html, received_at, read_at, attachments, attachments_missing, attachments_pending, created_at";
-
-/** Sem a migração do anexo pendente (gravação em duas etapas). */
-const REPLY_COLUMNS_SEM_PENDENTE =
-    "id, from_email, from_name, subject, snippet, body_text, body_text_full, body_html, received_at, read_at, attachments, attachments_missing";
-
-/** Sem a migração do contador de anexo faltando. */
-const REPLY_COLUMNS =
-    "id, from_email, from_name, subject, snippet, body_text, body_text_full, body_html, received_at, read_at, attachments";
-
-/** Sem a migração de anexo/corpo completo ainda aplicada. */
-const REPLY_COLUMNS_MINIMO =
-    "id, from_email, from_name, subject, snippet, body_text, body_html, received_at, read_at";
-
-function anexosDe(valor: unknown): EmailAttachment[] {
-    return Array.isArray(valor) ? (valor as EmailAttachment[]) : [];
-}
-
-function mapReply(r: Record<string, unknown>): EmailReplyRecord {
-    const pendentes = Number(r.attachments_pending) || 0;
-    return {
-        id: String(r.id),
-        fromEmail: String(r.from_email ?? ""),
-        fromName: (r.from_name as string) ?? null,
-        subject: (r.subject as string) ?? null,
-        snippet: (r.snippet as string) ?? null,
-        bodyText: (r.body_text as string) ?? null,
-        bodyTextFull: (r.body_text_full as string) ?? null,
-        bodyHtml: (r.body_html as string) ?? null,
-        receivedAt: String(r.received_at ?? ""),
-        readAt: (r.read_at as string) ?? null,
-        attachments: anexosDe(r.attachments),
-        attachmentsMissing: Number(r.attachments_missing) || 0,
-        attachmentsPending: pendentes,
-        // Calculado aqui, no servidor, e não no componente: o relógio de quem
-        // abre a tela não pode decidir se um anexo ainda está a caminho.
-        attachmentsPendingExpired: pendentes > 0 && anexoPendenteVencido(r.created_at),
-    };
-}
-
-/**
- * Tira do texto os títulos que já vão aparecer como cartão de link.
- *
- * Só os de nuvem: o chip do Drive deixa o título como linha órfã no texto, e
- * sem isto ele apareceria duas vezes. Âncora comum não entra — o texto dela
- * ("segue o contrato") faz parte da frase e tem que continuar lá.
- */
-function semTitulosDeChip(texto: string | null, links: LinkDoCorpo[]): string | null {
-    if (texto === null) return null;
-    const titulos = links.filter((l) => l.nuvem).map((l) => l.titulo);
-    return removerTitulosDeChip(texto, titulos) || null;
-}
-
-/** É aviso de não entrega, e não alguém escrevendo de volta? */
-function ehDevolucao(fromEmail: string, subject: string | null): boolean {
-    const de = fromEmail.toLowerCase();
-    return (
-        de.startsWith("mailer-daemon@") ||
-        de.startsWith("postmaster@") ||
-        /delivery status notification|undeliverable|returned mail/i.test(subject || "")
-    );
-}
-
-/**
- * Conversas de e-mail de um lead.
- *
- * Agrupa por thread do Gmail: o e-mail que saiu, a resposta da escola e a
- * nossa réplica pertencem à MESMA conversa. Antes cada um virava uma linha na
- * lista, e a tela dava a impressão de três e-mails soltos.
- *
- * Envio que ainda não tem thread (na fila, programado, falhou) vira uma
- * conversa de uma mensagem só, chaveada pelo próprio id.
- */
+/** Conversas de e-mail de um lead, da mais recente para a mais antiga. */
 export async function listLeadEmailConversations(
     telefone: string,
     canal: string = "alegrando",
@@ -216,178 +122,17 @@ export async function listLeadEmailConversations(
     await requireAuth();
     const leadId = await resolveLeadUuid(telefone, canal);
     if (!leadId) return [];
-
     const supabase = createServerSupabaseClient();
-    const BASE_COLUMNS =
-        "id, recipient_email, subject, body, status, error, origem, created_at, sent_at, gmail_thread_id";
-    const COM_EXTRAS = `${BASE_COLUMNS}, scheduled_for, attachments`;
-
-    async function query(columns: string, comRespostas: boolean) {
-        const q = supabase
-            .from("email_sends")
-            .select(columns)
-            .eq("lead_id", leadId)
-            .order("created_at", { ascending: false })
-            .limit(40);
-        return comRespostas
-            ? q.order("received_at", { referencedTable: "email_replies", ascending: true })
-            : q;
-    }
-
-    // PGRST200 = relacionamento inexistente, 42P01 = tabela, 42703 = coluna,
-    // PGRST204 = coluna desconhecida no select. Só esses: cair de nível por
-    // erro de rede esconderia a falha como "esse lead não tem resposta".
-    const semEstrutura = (code?: string) =>
-        code === "PGRST200" || code === "PGRST204" || code === "42P01" || code === "42703";
-
-    // Uma migração de cada vez: cair um degrau por causa do contador não pode
-    // custar os anexos, que já funcionam.
-    let { data, error } = await query(
-        `${COM_EXTRAS}, email_replies(${REPLY_COLUMNS_COMPLETO})`,
-        true,
-    );
-    if (semEstrutura(error?.code)) {
-        ({ data, error } = await query(
-            `${COM_EXTRAS}, email_replies(${REPLY_COLUMNS_SEM_PENDENTE})`,
-            true,
-        ));
-    }
-    if (semEstrutura(error?.code)) {
-        ({ data, error } = await query(`${COM_EXTRAS}, email_replies(${REPLY_COLUMNS})`, true));
-    }
-    if (semEstrutura(error?.code)) {
-        ({ data, error } = await query(
-            `${COM_EXTRAS}, email_replies(${REPLY_COLUMNS_MINIMO})`,
-            true,
-        ));
-    }
-    if (semEstrutura(error?.code)) ({ data, error } = await query(COM_EXTRAS, false));
-    if (semEstrutura(error?.code)) ({ data, error } = await query(BASE_COLUMNS, false));
-
-    if (error) {
-        console.error("[listLeadEmailConversations]", error.message);
+    try {
+        return montarConversas(await lerEnviosComRespostas((colunas, comRespostas) => {
+            const q = supabase.from("email_sends").select(colunas).eq("lead_id", leadId).order("created_at", { ascending: false }).limit(40);
+            return comRespostas ? q.order("received_at", { referencedTable: "email_replies", ascending: true }) : q;
+        })).slice(0, 20);
+    } catch (e) {
+        console.error("[listLeadEmailConversations]", e instanceof Error ? e.message : e);
         // Quem chama mostra "não deu para carregar": vazio diria que nunca houve e-mail.
         throw new Error("Não deu para carregar os e-mails.");
     }
-
-    const linhas = ((data || []) as unknown as Record<string, unknown>[]).map((r) => ({
-        id: String(r.id),
-        recipientEmail: String(r.recipient_email ?? ""),
-        subject: String(r.subject ?? ""),
-        // Reduzido a texto já aqui: o painel do lead mostra as duas pontas da
-        // conversa do mesmo jeito, e mandar o HTML inteiro pro cliente só pra
-        // descartá-lo na renderização seria peso à toa. Os links do HTML são
-        // extraídos ANTES de reduzir (`extrairLinksDoCorpo`), porque é
-        // justamente o `href` que a redução perde.
-        body: r.body ? htmlParaTexto(String(r.body)) : null,
-        bodyHtml: r.body ? String(r.body) : null,
-        status: (r.status || "pending") as EmailSendStatus,
-        error: (r.error as string) ?? null,
-        origem: (r.origem as string) ?? null,
-        createdAt: String(r.created_at ?? ""),
-        sentAt: (r.sent_at as string) ?? null,
-        scheduledFor: (r.scheduled_for as string) ?? null,
-        threadId: (r.gmail_thread_id as string) ?? null,
-        attachments: anexosDe(r.attachments),
-        replies: Array.isArray(r.email_replies)
-            ? (r.email_replies as Record<string, unknown>[]).map(mapReply)
-            : [],
-    }));
-
-    // Sem thread ainda, a chave é o próprio id: um envio na fila não pode ser
-    // fundido com outro só porque os dois têm thread nula.
-    const grupos = new Map<string, typeof linhas>();
-    for (const linha of linhas) {
-        const chave = linha.threadId || `send:${linha.id}`;
-        const atual = grupos.get(chave) || [];
-        atual.push(linha);
-        grupos.set(chave, atual);
-    }
-
-    const conversas: EmailConversation[] = [];
-
-    for (const grupo of grupos.values()) {
-        // Do mais antigo pro mais novo: a raiz da conversa é o primeiro envio.
-        grupo.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        const raiz = grupo[0];
-        const ultimoEnvio = grupo[grupo.length - 1];
-
-        const messages: EmailThreadMessage[] = [];
-
-        for (const envio of grupo) {
-            const linksEnvio = extrairLinksDoCorpo(envio.bodyHtml);
-
-            messages.push({
-                id: envio.id,
-                direcao: "enviado",
-                autor: "Alegrando",
-                at: envio.sentAt || envio.scheduledFor || envio.createdAt,
-                bodyHtml: null,
-                bodyText: semTitulosDeChip(envio.body, linksEnvio),
-                bodyTextFull: null,
-                attachments: envio.attachments,
-                links: linksEnvio,
-                attachmentsMissing: 0,
-                attachmentsPending: 0,
-                attachmentsPendingExpired: false,
-                status: envio.status,
-                error: envio.error,
-                readAt: null,
-                devolucao: false,
-            });
-
-            for (const resposta of envio.replies) {
-                const linksResposta = extrairLinksDoCorpo(resposta.bodyHtml);
-
-                messages.push({
-                    id: resposta.id,
-                    direcao: "recebido",
-                    autor: resposta.fromName || resposta.fromEmail,
-                    at: resposta.receivedAt,
-                    bodyHtml: null,
-                    bodyText: semTitulosDeChip(
-                        resposta.bodyText ?? resposta.snippet,
-                        linksResposta,
-                    ),
-                    // O corpo completo passa pela MESMA limpeza: o componente
-                    // acha a citação por diferença de tamanho entre os dois, e
-                    // limpar só um desalinharia a conta.
-                    bodyTextFull: semTitulosDeChip(resposta.bodyTextFull, linksResposta),
-                    attachments: resposta.attachments,
-                    links: linksResposta,
-                    attachmentsMissing: resposta.attachmentsMissing,
-                    attachmentsPending: resposta.attachmentsPending,
-                    attachmentsPendingExpired: resposta.attachmentsPendingExpired,
-                    status: null,
-                    error: null,
-                    readAt: resposta.readAt,
-                    devolucao: ehDevolucao(resposta.fromEmail, resposta.subject),
-                });
-            }
-        }
-
-        messages.sort((a, b) => a.at.localeCompare(b.at));
-
-        const recebidas = messages.filter((m) => m.direcao === "recebido");
-        const ultimaRecebidaReal = [...recebidas].reverse().find((m) => !m.devolucao);
-
-        conversas.push({
-            id: raiz.id,
-            subject: raiz.subject,
-            recipientEmail: raiz.recipientEmail,
-            lastActivityAt: messages[messages.length - 1]?.at || raiz.createdAt,
-            unreadCount: recebidas.filter((m) => m.readAt === null).length,
-            status: ultimoEnvio.status,
-            error: ultimoEnvio.error,
-            scheduledFor: ultimoEnvio.scheduledFor,
-            messages,
-            replyTargetId: ultimaRecebidaReal?.id ?? null,
-        });
-    }
-
-    // Resposta nova sobe a conversa.
-    conversas.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
-    return conversas.slice(0, 20);
 }
 
 /**
@@ -560,176 +305,6 @@ export async function deleteEmailConversation(
 // =============================================================
 // ENVIO
 // =============================================================
-
-async function markFailed(ids: string[], message: string): Promise<void> {
-    if (ids.length === 0) return;
-    const supabase = createServerSupabaseClient();
-    const { error } = await supabase
-        .from("email_sends")
-        .update({ status: "failed", error: message.slice(0, 500) })
-        .in("id", ids);
-    if (error) console.error("[markFailed]", error.message);
-}
-
-/**
- * Converte o que veio do editor no HTML que vai pro Gmail.
- *
- * Texto puro (sem tag nenhuma) ainda passa pela conversão, pra manter as
- * quebras de linha de quem colar texto de outro lugar.
- */
-function prepararCorpo(raw: string): { ok: true; html: string } | { ok: false; error: string } {
-    const corpo = raw.trim();
-    if (!corpo || isEditorEmpty(corpo)) {
-        return { ok: false, error: "Escreva o corpo do e-mail." };
-    }
-    const html = /<[a-z][\s\S]*>/i.test(corpo)
-        ? wrapEmailHtml(cleanEditorHtml(corpo))
-        : wrapEmailHtml(plainTextToHtml(corpo));
-    return { ok: true, html };
-}
-
-/** Anexos cabem no teto do Gmail? A soma vale pra mensagem inteira. */
-function conferirAnexos(attachments: EmailAttachment[]): string | null {
-    const total = attachments.reduce((sum, a) => sum + (a.size || 0), 0);
-    if (total <= MAX_TOTAL_BYTES) return null;
-    return `Anexos somam ${(total / 1024 / 1024).toFixed(1)}MB — o Gmail aceita até 25MB por mensagem.`;
-}
-
-/**
- * Entrega o lote ao webhook do n8n e traduz o resultado.
- *
- * Um `sendId` já gravado é o combinado: se o n8n aceitar, ele mesmo atualiza
- * cada linha pra sent/failed. Daqui pra frente o CRM só observa.
- */
-async function entregarAoN8n(
-    ids: string[],
-    items: unknown[],
-): Promise<SendEmailResult> {
-    const webhookUrl = process.env.N8N_EMAIL_WEBHOOK_URL;
-    if (!webhookUrl) {
-        console.error("[entregarAoN8n] N8N_EMAIL_WEBHOOK_URL não configurada.");
-        return { ok: false, error: "Webhook de e-mail não configurado (N8N_EMAIL_WEBHOOK_URL)." };
-    }
-
-    try {
-        const response = await fetchWithTimeout(
-            webhookUrl,
-            {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ items }),
-            },
-            N8N_TIMEOUT_MS,
-        );
-
-        if (!response.ok) {
-            const detail = `n8n respondeu ${response.status}`;
-            await markFailed(ids, detail);
-            return { ok: false, error: `Falha no envio: ${detail}.` };
-        }
-
-        return { ok: true, count: items.length, processing: false, scheduled: false };
-    } catch (err) {
-        const name = (err as { name?: string } | null)?.name;
-
-        // Timeout não é motivo pra marcar failed: o n8n pode ter recebido o
-        // lote e a resposta é que se perdeu. Deixar as linhas em `pending` —
-        // se ele recebeu, atualiza cada uma pra sent/failed; se não recebeu,
-        // ficam pendentes e visíveis no histórico, sem alarme falso.
-        if (name === "TimeoutError" || name === "AbortError") {
-            console.warn(`[entregarAoN8n] n8n não respondeu em ${N8N_TIMEOUT_MS}ms — lote segue processando.`);
-            return { ok: true, count: items.length, processing: true, scheduled: false };
-        }
-
-        const detail = err instanceof Error ? err.message : String(err);
-        console.error("[entregarAoN8n] n8n:", detail);
-        await markFailed(ids, `Falha ao chamar o n8n: ${detail}`);
-        return { ok: false, error: `Não foi possível falar com o n8n: ${detail}` };
-    }
-}
-
-/**
- * Registra em `email_sends` e entrega o lote ao n8n.
- *
- * UMA linha (e um e-mail) por lead, mesmo quando vão vários endereços daquele
- * lead — são pessoas da mesma escola recebendo a mesma mensagem, então recebem
- * na mesma thread.
- */
-async function dispatchEmails(params: {
-    recipients: { leadId: string; emails: string[] }[];
-    subject: string;
-    body: string;
-    origem: "individual" | "massa";
-    attachments?: EmailAttachment[];
-    /** ISO. Com valor, grava agendado e NÃO chama o n8n agora. */
-    scheduledFor?: string | null;
-}): Promise<SendEmailResult> {
-    const subject = params.subject.trim();
-    if (!subject) return { ok: false, error: "Escreva o assunto do e-mail." };
-
-    const corpo = prepararCorpo(params.body);
-    if (!corpo.ok) return corpo;
-    const html = corpo.html;
-
-    const recipients = params.recipients.filter((r) => r.emails.length > 0);
-    if (recipients.length === 0) {
-        return { ok: false, error: "Nenhum destinatário com e-mail válido." };
-    }
-
-    const attachments = params.attachments || [];
-    const excesso = conferirAnexos(attachments);
-    if (excesso) return { ok: false, error: excesso };
-
-    // Agendado: grava e sai. Quem despacha na hora é o worker do n8n, que
-    // varre email_sends de 5 em 5 minutos.
-    const scheduledFor = params.scheduledFor?.trim() || null;
-    if (scheduledFor && new Date(scheduledFor).getTime() <= Date.now()) {
-        return { ok: false, error: "O horário do agendamento já passou." };
-    }
-
-    // scheduled_for/attachments só entram no insert quando são usados: assim um
-    // envio comum continua funcionando mesmo antes da migração das colunas.
-    const extras: Record<string, unknown> = {};
-    if (scheduledFor) extras.scheduled_for = scheduledFor;
-    if (attachments.length > 0) extras.attachments = attachments;
-
-    const supabase = createServerSupabaseClient();
-    const { data: rows, error: insertError } = await supabase
-        .from("email_sends")
-        .insert(
-            recipients.map((r) => ({
-                lead_id: r.leadId,
-                origem: params.origem,
-                recipient_email: r.emails.join(", "),
-                subject,
-                body: html,
-                status: scheduledFor ? "scheduled" : "pending",
-                ...extras,
-            })),
-        )
-        .select("id, recipient_email");
-
-    if (insertError || !rows || rows.length === 0) {
-        console.error("[dispatchEmails] insert:", insertError?.message);
-        return { ok: false, error: "Erro ao registrar o envio no banco. Nada foi enviado." };
-    }
-
-    if (scheduledFor) {
-        return { ok: true, count: rows.length, processing: false, scheduled: true };
-    }
-
-    // Monta o payload a partir das linhas gravadas (e não do input), pra que
-    // sendId e destinatário venham sempre do mesmo registro.
-    const items = rows.map((row) => ({
-        sendId: row.id,
-        to: row.recipient_email,
-        subject,
-        body: html,
-        attachments,
-    }));
-
-    return entregarAoN8n(rows.map((r) => r.id), items);
-}
 
 /**
  * PARTE A — e-mail para UM lead, em um ou mais dos endereços dele.

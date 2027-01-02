@@ -3,6 +3,8 @@ import fs from "node:fs";
 import { beforeEach, test } from "node:test";
 import { LEITURAS_DA_AGENDA } from "@/lib/ia/agenda-ler";
 import { MUDANCAS_DA_AGENDA } from "@/lib/ia/agenda-mudar";
+import { LEITURAS_DE_EMAILS } from "@/lib/ia/emails-ler";
+import { MUDANCAS_DE_EMAILS } from "@/lib/ia/emails-mudar";
 import { LEITURAS_DE_TAREFAS } from "@/lib/ia/tarefas-ler";
 import { MUDANCAS_DE_TAREFAS } from "@/lib/ia/tarefas-mudar";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "@/lib/ia/conhecimento";
@@ -344,7 +346,7 @@ test("excluir contato e apagar conversa não existem para o assistente", () => {
 test("todas as funções têm teste, estão no mapa e no formato que o modelo recebe", () => {
     const mapa = fs.readFileSync("docs/ia-kanban.md", "utf8");
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !mapa.includes(`\`${n}\``)), [], "falta no docs/ia-kanban.md");
-    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...MUDANCAS_DE_TAREFAS].map((f) => f.nome)); // têm o teste delas
+    const outras = new Set([...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO, ...LEITURAS_DA_AGENDA, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...MUDANCAS_DE_TAREFAS, ...LEITURAS_DE_EMAILS, ...MUDANCAS_DE_EMAILS].map((f) => f.nome)); // têm o teste delas
     assert.deepEqual([...FERRAMENTAS.keys()].filter((n) => !usadas.has(n) && !outras.has(n)), []);
     for (const f of paraOModelo()) {
         assert.match(f.nome, /^[a-z_]{3,40}$/);

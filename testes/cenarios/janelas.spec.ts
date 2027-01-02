@@ -312,7 +312,7 @@ test.describe("botões de vidro", () => {
 
         await mundo.regras({ recusar: ["email"] });
         await arrastar(1.05);
-        await expect(j.getByText(/Falha no envio/)).toBeVisible();
+        await expect(j.getByText(/O e-mail não saiu: o serviço de e-mail respondeu com erro 400/)).toBeVisible();
         await mundo.regras({ recusar: [] });
         await page.waitForTimeout(3000);
         await arrastar(1.05);

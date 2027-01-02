@@ -17,6 +17,7 @@ Enquanto trabalha: `npm run testar -- chat` (um arquivo), `npm run testar -- --v
 - `testes/clerk-servidor-falso.ts`: o login. Como o Clerk de verdade, só funciona dentro do pedido.
 - `testes/google-de-mentira.ts`: a agenda do Google, com os eventos na tabela `google_agenda` do banco-falso. Usada pelas telas (`google-falso.ts`) e pelas funções (`funcoes/falsos.ts`).
 - `testes/google-local.ts`: a agenda de quem roda `npm run dev` sem GOOGLE_REFRESH_TOKEN. Fica em `.agenda-local.json`, com exemplos; apagar o arquivo recomeça. Não toca na agenda de verdade.
+- E-mail no `npm run dev`: com `WHATSAPP_SIMULADO=true` nenhum e-mail sai de verdade, só aparece como enviado (`src/lib/email/despacho.ts`).
 - `testes/banco-falso.mjs`: faz papel de Supabase, WhatsApp (Z-API), n8n e R2. Tabela ou função nova do banco precisa ser imitada aqui.
 - `testes/dados.mjs`: os leads e mensagens de cada cenário.
 - `testes/banco-de-teste.mjs`: confere, só lendo, as funções reais no Supabase de teste.

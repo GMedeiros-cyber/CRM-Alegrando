@@ -112,14 +112,14 @@ async function funcoes() {
     const env = ambiente(banco, 0);
     const b = spawn(process.execPath, ["testes/banco-falso.mjs"], { env, stdio: "ignore", detached: process.platform !== "win32" });
     filhos.push(b);
-    if (await esperar(`http://127.0.0.1:${banco}/_teste/regras`, 20, () => b.exitCode === null)) await etapa("Funções do assistente", [bin("tsx", "tsx"), "--tsconfig", "testes/funcoes/tsconfig.json", "--test", "--test-concurrency=1", "--test-reporter=spec", ...["ia-kanban", "tarefas", "ia-agenda", "ia-tarefas", "google-local", "ia-conhecimento", "conhecimento-sql", "dashboard-sql", "tarefas-sql"].map((t) => `testes/funcoes/${t}.test.ts`)], env);
+    if (await esperar(`http://127.0.0.1:${banco}/_teste/regras`, 20, () => b.exitCode === null)) await etapa("Funções do assistente", [bin("tsx", "tsx"), "--tsconfig", "testes/funcoes/tsconfig.json", "--test", "--test-concurrency=1", "--test-reporter=spec", ...["ia-kanban", "tarefas", "ia-agenda", "ia-tarefas", "emails", "ia-emails", "google-local", "ia-conhecimento", "conhecimento-sql", "dashboard-sql", "tarefas-sql", "emails-sql"].map((t) => `testes/funcoes/${t}.test.ts`)], env);
     else resultado.push({ nome: "Funções do assistente", ok: false, tempo: 0 });
     parar();
 }
 
 if (!filtros.length) {
     await etapa("Tipos", [bin("typescript", "tsc"), "--noEmit"]);
-    const testes = fs.readdirSync("src/lib").filter((f) => f.endsWith(".test.ts")).map((f) => `src/lib/${f}`);
+    const testes = fs.readdirSync("src/lib", { recursive: true }).map(String).filter((f) => f.endsWith(".test.ts")).map((f) => `src/lib/${f.replaceAll("\\", "/")}`);
     await etapa("Regras (testes de unidade)", [bin("tsx", "tsx"), "--test", "--test-reporter=dot", ...testes]);
 }
 const soAssistente = filtros.length === 1 && filtros[0] === "ia";

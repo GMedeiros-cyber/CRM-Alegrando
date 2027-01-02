@@ -39,7 +39,8 @@ export const EMAIL_FIELD_PRIORITY: EmailFieldKey[] = [
     "instituicao_email",
 ];
 
-export type EmailSendStatus = "pending" | "scheduled" | "sent" | "failed";
+/** `canceled`: programado que a equipe parou. O n8n só pega `scheduled`. */
+export type EmailSendStatus = "pending" | "scheduled" | "sent" | "failed" | "canceled";
 
 export type TipoLinkCorpo =
     | "planilha"
@@ -109,6 +110,8 @@ export type EmailReplyRecord = {
     receivedAt: string;
     /** Nulo = não lida. É o que alimenta o badge do menu. */
     readAt: string | null;
+    /** O que o assistente entendeu dela. */
+    resumoIa: string | null;
     attachments: EmailAttachment[];
     /**
      * Quantos anexos o Gmail tinha e não chegaram a ser gravados.
@@ -177,6 +180,8 @@ export type EmailThreadMessage = {
     readAt: string | null;
     /** Só em recebidos: aviso de não entrega do mailer-daemon. */
     devolucao: boolean;
+    /** Só em recebidos: "estou de férias" e parecidos. */
+    automatica: boolean;
 };
 
 /**
@@ -203,6 +208,15 @@ export type EmailConversation = {
      * Nulo quando a escola ainda não respondeu: aí não há o que responder.
      */
     replyTargetId: string | null;
+    leadId: string | null;
+    /** O envio em massa que começou a conversa. */
+    envioId: string | null;
+    /** Como a pessoa foi chamada no e-mail. */
+    nome: string | null;
+    /** O nosso e-mail mais recente desta conversa. */
+    ultimoEnvioId: string;
+    /** O que o assistente entendeu da última resposta. */
+    resumoIa: string | null;
 };
 
 /** Lead alcançável por e-mail, usado na lista do disparo por tag. */

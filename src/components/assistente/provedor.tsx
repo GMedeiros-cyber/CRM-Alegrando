@@ -9,7 +9,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { telefoneDoLead } from "@/lib/actions/ia";
 import { CANAL_ATIVO } from "@/lib/canal";
 import type { Secao } from "@/lib/ia/eventos";
-import { guardarRascunhoDaIa } from "@/lib/rascunho-da-ia";
+import { guardarEnvioDaIa, guardarRascunhoDaIa } from "@/lib/rascunho-da-ia";
 import { PainelDoAssistente } from "./painel";
 import { secaoDe, type Sugestao } from "./sugestoes";
 import { useAssistente, type LeadDaPergunta, type Rascunho } from "./use-assistente";
@@ -22,8 +22,9 @@ import { useAssistente, type LeadDaPergunta, type Rascunho } from "./use-assiste
 export const VOLTAR_PARA_A_FICHA = "Voltar para a ficha";
 export const VOLTAR_PARA_A_AGENDA = "Voltar para a agenda";
 export const VOLTAR_PARA_AS_TAREFAS = "Voltar para as tarefas";
+export const VOLTAR_PARA_OS_EMAILS = "Voltar para os e-mails";
 /** Estas abrem por cima da tela e já a escureceram: dois véus deixariam tudo preto. */
-const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA, VOLTAR_PARA_AS_TAREFAS];
+const JA_ESCURECEU: (string | null)[] = [VOLTAR_PARA_A_FICHA, VOLTAR_PARA_A_AGENDA, VOLTAR_PARA_AS_TAREFAS, VOLTAR_PARA_OS_EMAILS];
 type Tela = {
     /** Lead que está na frente da pessoa. A pergunta sai sobre ele. */
     lead?: LeadDaPergunta | null;
@@ -152,8 +153,8 @@ export function ProvedorDoAssistente({ children }: { children: React.ReactNode }
     function levarRascunho(r: Rascunho): boolean {
         const ficou = tela.current.onRascunho?.(r) ?? false;
         if (!ficou) {
-            if (!guardarRascunhoDaIa(r.telefone, r.texto)) return false;
-            router.push(`/conversas?canal=${CANAL_ATIVO}&telefone=${encodeURIComponent(r.telefone)}`);
+            if (r.envio ? !guardarEnvioDaIa(r.envio) : !guardarRascunhoDaIa(r.telefone, r.texto)) return false;
+            router.push(r.envio ? "/emails?novo=ia" : `/conversas?canal=${CANAL_ATIVO}&telefone=${encodeURIComponent(r.telefone)}`);
         }
         if (!larga) setAberta(false);
         return true;

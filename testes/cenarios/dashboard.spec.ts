@@ -125,7 +125,7 @@ test("números: troca o período sem buscar de novo, e explica quando o banco ai
     await meses.last().hover();
     await expect(page.getByText(/^\d+contatos? em \w+/)).toBeVisible();
     await expect(cartao(page, "Primeira resposta")).toContainText(/\d+%.*em até 1 hora/);
-    await expect(cartao(page, "Quando as escolas escrevem").getByRole("img", { name: /O pico é \w+, às \d+h/ })).toBeVisible();
+    await expect(cartao(page, "Quando as escolas escrevem").getByRole("img", { name: /O pico é \p{L}+, às \d+h/u })).toBeVisible();
     // Banco sem a atualização: contatos continuam, o resto diz por quê.
     await mundo.regras({ sumir: ["dashboard_numeros"] });
     await abrir(page);

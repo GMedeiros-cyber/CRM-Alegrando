@@ -64,9 +64,13 @@ const PADRAO = {
     ia_acoes: () => ({ situacao: "pendente", aviso: null, cuidado: false, antes: null, depois: null, saida: null, erro: null, decidida_em: null }),
     ia_mensagens: () => ({ texto: "", secao: null, lead_id: null, pedido_id: null, rascunhos: [], erro: null }),
     ia_conhecimento: () => ({ parte: 0, embedding: null, criado_por: null, criado_por_nome: null }),
-    email_sends: () => ({ status: "pending", sent_at: null, error_message: null }),
+    email_sends: () => ({ lead_id: null, origem: "individual", status: "pending", error: null, sent_at: null, scheduled_for: null, attachments: null, gmail_thread_id: null, gmail_message_id: null, envio_id: null, nome: null }),
+    email_replies: () => ({ from_name: null, subject: null, snippet: null, body_text: null, body_text_full: null, body_html: null, read_at: null, attachments: null, attachments_missing: null, attachments_pending: null, resumo_ia: null }),
+    email_envios: () => ({ publico: "", texto: "", fim: "", bloco: null, modelo_id: null, lembra_id: null, criado_por: null }),
+    email_modelos: () => ({ assunto: "", texto: "", fim: "", bloco: null, tirado_em: null }),
+    email_saidas: () => ({ email_send_id: null }),
 };
-const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"] };
+const CHAVE_UNICA = { "Clientes _WhatsApp": ["telefone", "canal"], labels: ["name"], respostas_rapidas: ["atalho"], lead_labels: ["lead_id", "label_id"], email_saidas: ["email"] };
 /** Índice único com mais de uma coluna, em que nulo não conta. */
 const UNICAS = { lead_tasks: ["evento_id", "passo_id"] };
 
@@ -306,7 +310,9 @@ function inserir(tabela, linha, { avisa = true } = {}) {
 const FILHOS = {
     labels: [["lead_labels", "label_id", "apaga"]],
     "Clientes _WhatsApp": [["lead_labels", "lead_id", "apaga"], ["contratos", "lead_id", "apaga"], ["email_sends", "lead_id", "solta"], ["email_replies", "lead_id", "solta"]],
-    email_sends: [["email_replies", "email_send_id", "apaga"]],
+    email_sends: [["email_replies", "email_send_id", "apaga"], ["email_saidas", "email_send_id", "solta"]],
+    email_envios: [["email_sends", "envio_id", "solta"], ["email_envios", "lembra_id", "solta"]],
+    email_modelos: [["email_envios", "modelo_id", "solta"]],
     ia_conversas: [["ia_mensagens", "conversa_id", "apaga"]],
     kanban_columns: [["Clientes _WhatsApp", "kanban_column_id", "solta"]],
     task_lists: [["task_cards", "list_id", "apaga"]],

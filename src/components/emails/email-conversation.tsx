@@ -33,6 +33,7 @@ const STATUS_UI = {
     sent: { icon: <CheckCircle2 className="h-3.5 w-3.5" />, text: "Enviado", className: "text-[#2F6B4A] dark:text-[#7BD1A0]" },
     failed: { icon: <X className="h-3.5 w-3.5" />, text: "Falhou", className: "text-[#B3261E] dark:text-[#FFB4AB]" },
     pending: { icon: <Clock className="h-3.5 w-3.5" />, text: "Na fila", className: "text-[#676057] dark:text-[#94a3b8]" },
+    canceled: { icon: <X className="h-3.5 w-3.5" />, text: "Parado", className: "text-[#676057] dark:text-[#94a3b8]" },
     scheduled: { icon: <CalendarClock className="h-3.5 w-3.5" />, text: "Programado", className: "text-[#B23C0C] dark:text-[#FF9A6E]" },
 } as const;
 

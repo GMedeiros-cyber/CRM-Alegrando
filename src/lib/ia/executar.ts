@@ -5,6 +5,8 @@ import { LEITURAS_DA_AGENDA } from "./agenda-ler";
 import { MUDANCAS_DA_AGENDA } from "./agenda-mudar";
 import { LEITURAS_DO_CONHECIMENTO, MUDANCAS_DO_CONHECIMENTO } from "./conhecimento";
 import { LEITURAS_DO_DASHBOARD } from "./dashboard-ler";
+import { LEITURAS_DE_EMAILS } from "./emails-ler";
+import { MUDANCAS_DE_EMAILS } from "./emails-mudar";
 import { LEITURAS_DO_KANBAN } from "./kanban-ler";
 import { MUDANCAS_DO_KANBAN } from "./kanban-mudar";
 import { LEITURAS_DE_TAREFAS } from "./tarefas-ler";
@@ -20,7 +22,7 @@ import { banco, Recusa, type Ferramenta, type Json, type Mudanca } from "./tipos
  * texto malicioso na conversa do cliente pode no máximo gerar um pedido.
  */
 
-export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...LEITURAS_DO_DASHBOARD, ...LEITURAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...MUDANCAS_DO_KANBAN, ...MUDANCAS_DE_TAREFAS, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => [f.nome, f]));
+export const FERRAMENTAS: ReadonlyMap<string, Ferramenta> = new Map([...LEITURAS_DO_KANBAN, ...LEITURAS_DO_DASHBOARD, ...LEITURAS_DA_AGENDA, ...LEITURAS_DE_TAREFAS, ...LEITURAS_DE_EMAILS, ...MUDANCAS_DO_KANBAN, ...MUDANCAS_DE_TAREFAS, ...MUDANCAS_DE_EMAILS, ...MUDANCAS_DA_AGENDA, ...LEITURAS_DO_CONHECIMENTO, ...MUDANCAS_DO_CONHECIMENTO].map((f) => [f.nome, f]));
 
 /** Toda mudança leva o motivo, que a pessoa lê antes de confirmar. Fica guardado junto dos argumentos. */
 const PORQUE = { porque: z.string().trim().max(200).optional().describe("o fato que justifica, em até 12 palavras") };

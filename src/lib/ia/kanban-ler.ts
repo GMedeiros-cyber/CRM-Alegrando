@@ -1,3 +1,4 @@
+import type { EnvioPronto } from "@/lib/email/correio";
 import { z } from "zod";
 import { horario } from "@/lib/agenda";
 import { listContratos } from "@/lib/actions/contratos";
@@ -24,7 +25,7 @@ function porExtenso(desde: number, agora: number): string {
 const corta = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
 /** Volta para o modelo e, pela rota, vira o cartão com "Levar para a conversa". */
-export type Rascunho = { rascunho: { leadId: string; telefone: string; nome: string; texto: string; /** O que conferir antes de usar. */ aviso?: string } };
+export type Rascunho = { rascunho: { leadId: string; telefone: string; nome: string; texto: string; /** O que conferir antes de usar. */ aviso?: string; /** E-mail em massa: abre em Novo envio, e não numa conversa. */ envio?: EnvioPronto } };
 
 /** Um lead em poucas palavras: o quadro inteiro cabe numa resposta. */
 function resumido(l: LeadDoQuadro, agora: number) {

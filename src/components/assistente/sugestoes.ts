@@ -11,7 +11,7 @@ export const SUGESTOES: Record<Secao, Sugestao[]> = {
     kanban: [s("Organizar meu quadro"), s("O que fazer hoje?"), s("Quem está esfriando?"), s("Quanto vale o quadro?")],
     agenda: [s("O que falta para os próximos passeios?", "O que falta nos passeios?"), s("Que dias estão livres neste mês?"), s("Quais passeios são nesta semana?", "Passeios desta semana")],
     tarefas: [s("Por onde eu começo hoje?"), s("Quais escolas estão sem o termo de agendamento?", "Quais escolas estão sem o termo?"), s("Quais tarefas são minhas nesta semana?", "O que é meu nesta semana?"), s("Quais tarefas estão sem ninguém?", "Tarefas sem ninguém")],
-    emails: [s("Escrever um e-mail de apresentação para uma escola nova", "Escrever um e-mail"), s("Ideia de assunto para e-mail de volta às aulas")],
+    emails: [s("Quem espera resposta por e-mail?"), s("Quem não respondeu o último envio?"), s("Escreva um convite para as escolas particulares", "Escrever um convite"), s("Quantas escolas têm e-mail na ficha?", "Quantas escolas têm e-mail?")],
     modelos: [s("Escrever uma resposta pronta sobre segurança", "Resposta sobre segurança"), s("Como a equipe costuma responder sobre valores?", "Como respondemos sobre valores?")],
     configuracoes: [s("O que você sabe da Alegrando?"), s("Quais passeios temos para educação infantil?", "Passeios para educação infantil")],
 };

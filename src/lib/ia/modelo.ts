@@ -21,7 +21,7 @@ const MAXIMO_POR_FUNCAO = 110_000;
 
 const PASSOS: Record<string, string> = {
     ver_resumo: "Olhando o quadro", ver_numeros: "Olhando os números", ver_quadro: "Olhando os leads", ver_lead: "Lendo a ficha", ver_conversa: "Lendo as conversas", ver_encerrados: "Olhando os encerrados",
-    ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", ver_dias_livres: "Procurando dias livres", ver_tarefas: "Olhando as tarefas", ver_roteiros: "Olhando os roteiros", rascunhar_resposta: "Escrevendo o texto",
+    ver_tags: "Olhando as tags", ver_equipe: "Vendo a equipe", ver_agenda: "Olhando a agenda", ver_dias_livres: "Procurando dias livres", ver_tarefas: "Olhando as tarefas", ver_roteiros: "Olhando os roteiros", rascunhar_resposta: "Escrevendo o texto", ver_emails: "Lendo os e-mails", ver_envios: "Olhando os envios", ver_quem_tem_email: "Contando os contatos", preparar_envio: "Escrevendo o e-mail",
     consultar_conhecimento: "Consultando o que eu sei", ver_passeios: "Olhando o catálogo", ver_como_a_equipe_responde: "Vendo como a equipe responde",
 };
 
@@ -141,9 +141,9 @@ export async function* conversar({ falas, lead, secao, mes, pedidoId, pedidosAnt
                 if (r.ok && "acao" in r) {
                     yield { tipo: "acao", acao: r.acao };
                     saida = { ok: true, situacao: "esperando a pessoa confirmar na tela", alvo: r.acao.alvo, resumo: r.acao.resumo };
-                } else if (r.ok && p.name === "rascunhar_resposta") {
+                } else if (r.ok && (p.name === "rascunhar_resposta" || p.name === "preparar_envio")) {
                     yield { tipo: "rascunho", ...(r.dados as Rascunho).rascunho };
-                    saida = { ok: true, situacao: "o texto já está na tela para a pessoa revisar" };
+                    saida = { ok: true, situacao: "o texto já está na tela para a pessoa revisar", ...("vao_receber" in (r.dados as object) && { vao_receber: (r.dados as { vao_receber: number }).vao_receber }) };
                 }
                 // A tela da Agenda marca no calendário os mesmos dias que ele leu.
                 if (r.ok && "dados" in r && p.name === "ver_dias_livres") yield { tipo: "dias", dias: (r.dados as { dias: string[] }).dias };

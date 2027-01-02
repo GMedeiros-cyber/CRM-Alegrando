@@ -191,6 +191,7 @@
 @keyframes tarefa-cai { from { transform: translateY(-34px) scale(0.96); opacity: 0; } }
 @keyframes tarefa-lava { from { transform: translateY(100%); } 50% { transform: none; opacity: 1; } to { transform: none; opacity: 0; } }
 /* Agenda: o evento que chega cresce do lugar, e os dias livres piscam um depois do outro. */
+@keyframes email-ponto { from { transform: scale(0); } 55% { transform: scale(1.5); } }
 @keyframes agenda-nasce { from { transform: scale(0.3); opacity: 0; } }
 @keyframes agenda-pisca { 45% { transform: scale(1.05); } }
 @keyframes pergunta-entra { from { transform: translateY(100%); opacity: 0; } }

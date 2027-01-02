@@ -24,6 +24,8 @@ const isPublicRoute = createRouteMatcher([
     '/api/cron(.*)',
     '/api/email-replies(.*)',
     '/api/health',
+    // Quem recebe um e-mail clica em "Sair da lista" sem ter conta aqui.
+    '/sair(.*)',
 ]);
 
 /**
