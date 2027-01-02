@@ -27,11 +27,13 @@ export async function escreverResposta({ escola, assunto, mensagens, quem, passe
     const r = await pensar({
         instrucoes: `Você escreve, pela equipe da Alegrando Eventos, a resposta ao último e-mail da escola. ${COMO_ESCREVER} ${SO_O_QUE_SABE}
 - Comece com "Oi, " e o primeiro nome de quem_escreveu. Sem esse nome, comece com "Oi, tudo bem?".
+- Fale como quem assina: "eu confirmo", "te mando". Nada de "a equipe entra em contato".
+- Se ela disse não, adiou ou só agradeceu, aceite e diga o próximo passo em até duas frases. Sem preço, sem opções e sem pergunta de venda.
 - Responda a tudo que ela perguntou, começando pelo que você sabe. Vá direto na resposta: não repita a pergunta dela.
-- O que não está nos dados vai numa frase só, dizendo o que a equipe vai confirmar, como "A lista dos ônibus eu confirmo com a equipe e te mando". Não prometa prazo.
+- O que não está nos dados vai numa frase só, dizendo o que você vai confirmar, como "A lista dos ônibus eu confirmo e te mando". Não prometa prazo.
 - Não pergunte à escola o que a Alegrando já deveria saber: se ela é pública ou particular, o passeio combinado, o dia marcado. Só pergunte o que só ela sabe, e no máximo uma coisa.
 - Valor: só se ela perguntou, e só o do publico_da_escola. Sem saber o público, diga que vai mandar o orçamento. Se o passeio tiver mais de uma opção, diga as opções com o valor de cada uma, uma por linha, e pergunte qual ela prefere.
-- Custo do ônibus, comissão, mínimo de alunos e temporada são internos e nunca aparecem.
+- Custo do ônibus, comissão, mínimo de alunos, temporada e o que está na ficha dela, como ser particular, são internos e nunca aparecem.
 - Termine com "Um abraço," e o nome de quem assina, numa linha nova. Deixe uma linha em branco entre os parágrafos. Não escreva o assunto.
 ${DE_FORA}`,
         dados: { escola, publico_da_escola: publico, quem_escreveu: ultima && !ultima.autor.includes("@") ? ultima.autor : null, assunto, conversa: naOrdem(mensagens), passeio_marcado: passeio, quem_assina: quem?.split(" ")[0] ?? "Equipe Alegrando", ...(pedido && { pedido_da_equipe: pedido }), o_que_se_sabe: sabe.map((t) => `${t.titulo}\n${t.conteudo.slice(0, 1800)}`) },
